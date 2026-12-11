@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cinemática inversa · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="cinematica-inversa">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 04 DE 12</span><h1>Cinemática inversa y el jacobiano</h1><p class="lede">En el capítulo anterior el brazo recibía ángulos y entregaba la posición de su punta. Aquí se invierte la pregunta, que es la que importa cuando se quiere agarrar algo: dónde está la taza y qué ángulos necesita cada articulación. El problema puede no tener solución, tener dos o tener infinitas. Este capítulo resuelve el brazo de dos eslabones con la ley de cosenos, deduce el jacobiano que convierte velocidades de las articulaciones en velocidades de la punta, muestra dónde ese jacobiano se vuelve singular y por qué el brazo pierde movilidad allí, y termina con los métodos numéricos que usan los robots reales: Newton-Raphson, la pseudoinversa, los mínimos cuadrados amortiguados y el uso de los grados de libertad que sobran.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>Este capítulo es del brazo planar, no de la aspiradora: sus ruedas no tienen un problema inverso de este tipo (se le pide una velocidad y las ruedas se deducen en una línea, como se vio en el <a href="03-cinematica-directa.html">capítulo 3</a>). Lo que sí le deja a la aspiradora es una idea, la de <b>linealizar</b> un modelo con un jacobiano, que volverá en el filtro de Kalman extendido del <a href="08-filtro-de-kalman.html">capítulo 8</a> y en el control de los capítulos siguientes. Parte de lo que dejó el capítulo anterior: la función que lleva los ángulos <span class="math">q</span> a la posición de la punta, <span class="math">x = f(q)</span>.</p></div></section>
+<section><h2>El problema inverso: ninguna, una o muchas soluciones</h2><div class="analogia"><b>Imagínalo así</b><p>Piensa en tu propio brazo. Si te pido que pongas la mano sobre una taza, no piensas en los ángulos del hombro y del codo: miras la taza y el brazo «se acomoda». Pero el brazo podría llegar a la misma taza con el codo hacia arriba o hacia abajo, y si la taza está más lejos de lo que alcanzas, ninguna postura sirve. La cinemática directa es la pregunta fácil («si pongo el codo así, ¿dónde queda la mano?»); la inversa es la pregunta útil, y tiene tres tipos de respuesta.</p></div><div class="prose"><p>La <b>cinemática directa</b> (<i>forward kinematics</i>) es una función: dados los ángulos <span class="math">q</span>, hay exactamente una posición <span class="math">x = f(q)</span>. La <b>cinemática inversa</b> (<i>inverse kinematics</i>, IK) es la pregunta contraria, <span class="math">q = f^{-1}(x)</span>, y aquí la inversa <b>no es una función</b>, porque <span class="math">f</span> no es inyectiva ni sobreyectiva. Para el brazo de dos eslabones del curso, de <span class="math">l_1</span> = 0,4 m y <span class="math">l_2</span> = 0,3 m con ángulos relativos, hay cuatro casos:</p><ul><li><b>Ninguna solución.</b> El <b>espacio de trabajo</b> (<i>workspace</i>) del brazo es un anillo entre <span class="math">|l_1 - l_2| = 0{,}1</span> m y <span class="math">l_1 + l_2 = 0{,}7</span> m alrededor del hombro. Un objetivo en (0,8; 0,2) m está a 0,825 m: fuera del alcance. Uno a 5 cm del hombro, dentro del hueco, tampoco se alcanza.</li><li><b>Una solución.</b> Justo en el borde: el brazo estirado (<span class="math">q_2 = 0°</span>) o plegado (<span class="math">q_2 = 180°</span>). Las dos soluciones de abajo se funden.</li><li><b>Dos soluciones.</b> Cualquier punto del interior del anillo: <b>codo abajo</b> (<i>elbow down</i>) y <b>codo arriba</b> (<i>elbow up</i>).</li><li><b>Infinitas.</b> Cuando el brazo tiene más articulaciones que las que la tarea necesita, como un brazo de 3 eslabones que solo debe poner la punta en un punto: sobra un grado de libertad. Se verá en la última sección.</li></ul></div><figure class="fig fig-esquema" id="04-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="Cuántas soluciones tiene la cinemática inversa del brazo de dos eslabones. A la izquierda, el espacio de trabajo en forma de anillo entre 0,1 y 0,7 metros; el objetivo en 0,5 y 0,3 tiene dos soluciones, codo abajo con q1 de 2,48 grados y q2 de 67,98 grados, y codo arriba con q1 de 59,45 grados y q2 de menos 67,98 grados. Un objetivo en 0,8 y 0,2 queda fuera del anillo y no tiene solución. A la derecha, cuándo hay ninguna, una, dos o infinitas soluciones." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f04d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f04d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f04d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f04d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL PROBLEMA INVERSO: NINGUNA, UNA O MUCHAS SOLUCIONES</text>
+<path d="M424.1 357.3L426 329.4L423.9 301.6L417.9 274.3L408.1 248.2L394.7 223.7L377.9 201.4L358.2 181.7L335.8 165L311.3 151.6L285.1 141.9L257.8 136L230 134L202.2 136L174.9 141.9L148.7 151.6L124.2 165L101.8 181.7L82.1 201.4L65.3 223.7L51.9 248.2L42.1 274.3L36.1 301.6L34 329.4L35.9 357.3" class="ln" style="stroke:var(--muted);stroke-width:1.4;fill:none;"/>
+<path d="M257.7 333.9L258 329.9L257.7 325.9L256.8 322L255.4 318.3L253.5 314.8L251.1 311.6L248.3 308.8L245.1 306.4L241.6 304.5L237.9 303.1L234 302.3L230 302L226 302.3L222.1 303.1L218.4 304.5L214.9 306.4L211.7 308.8L208.9 311.6L206.5 314.8L204.6 318.3L203.2 322L202.3 325.9L202 329.9L202.3 333.9" class="ln" style="stroke:var(--muted);stroke-width:1.4;fill:none;"/>
+<text x="379.1" y="182.9" class="t t-xs t-m" text-anchor="start">alcance 0,7 m</text>
+<path d="M20 330L468 330" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M230 330L230 106" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<text x="468" y="344" class="t t-s t-m" text-anchor="end">x</text>
+<text x="224" y="114" class="t t-s t-m" text-anchor="end">y</text>
+<path d="M230 330L341.9 325.2L370 246" class="ln" style="stroke:var(--accent);stroke-width:7;fill:none;"/>
+<circle cx="230" cy="330" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="341.9" cy="325.2" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="370" cy="246" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<path d="M230 330L286.9 233.5L370 246" class="ln" style="stroke:var(--warm);stroke-width:5;fill:none;"/>
+<circle cx="230" cy="330" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="286.9" cy="233.5" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="370" cy="246" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<text x="349.9" y="347.2" class="t t-s t-b" text-anchor="start" style="fill:var(--accent)">codo abajo</text>
+<text x="276.9" y="227.5" class="t t-s t-b" text-anchor="end" style="fill:var(--warm)">codo arriba</text>
+<path d="M363 239L377 253" class="ln" style="stroke:var(--good);stroke-width:3;"/>
+<path d="M377 239L363 253" class="ln" style="stroke:var(--good);stroke-width:3;"/>
+<text x="382" y="240" class="t t-s t-b" text-anchor="start" style="fill:var(--good)">objetivo (0,5; 0,3)</text>
+<path d="M448 268L460 280" class="ln" style="stroke:var(--muted);stroke-width:2.5;"/>
+<path d="M460 268L448 280" class="ln" style="stroke:var(--muted);stroke-width:2.5;"/>
+<text x="444" y="260" class="t t-s" text-anchor="end">(0,8; 0,2): ninguna</text>
+<text x="20" y="392" class="t t-s t-m" text-anchor="start">Abajo: q₁ = 2,48°, q₂ = 67,98°.  Arriba: q₁ = 59,45°, q₂ = −67,98°.</text>
+<text x="20" y="410" class="t t-s t-m" text-anchor="start">Arcos: el espacio de trabajo (alcances 0,1 y 0,7 m).</text>
+<rect x="500" y="50" width="340" height="80" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<text x="514" y="74" class="t t-b" text-anchor="start" style="fill:var(--warm)">Ninguna</text>
+<text x="514" y="92" class="t t-s" text-anchor="start">El objetivo está fuera del anillo: más lejos que l₁</text>
+<text x="514" y="106" class="t t-s" text-anchor="start">+ l₂ = 0,7 m o más cerca que |l₁ − l₂| = 0,1 m.</text>
+<rect x="500" y="142" width="340" height="80" rx="8" class="caja" style="fill:var(--card);stroke:var(--good);stroke-width:2;"/>
+<text x="514" y="166" class="t t-b" text-anchor="start" style="fill:var(--good)">Una</text>
+<text x="514" y="184" class="t t-s" text-anchor="start">El objetivo está justo en el borde: el brazo</text>
+<text x="514" y="198" class="t t-s" text-anchor="start">estirado (q₂ = 0°) o plegado (q₂ = 180°). Las dos</text>
+<text x="514" y="212" class="t t-s" text-anchor="start">soluciones se funden en una.</text>
+<rect x="500" y="234" width="340" height="80" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2;"/>
+<text x="514" y="258" class="t t-b" text-anchor="start" style="fill:var(--accent)">Dos</text>
+<text x="514" y="276" class="t t-s" text-anchor="start">Cualquier punto dentro del anillo: codo arriba y</text>
+<text x="514" y="290" class="t t-s" text-anchor="start">codo abajo, simétricas respecto de la recta del</text>
+<text x="514" y="304" class="t t-s" text-anchor="start">hombro al objetivo.</text>
+<rect x="500" y="326" width="340" height="80" rx="8" class="caja" style="fill:var(--card);stroke:var(--muted);stroke-width:2;"/>
+<text x="514" y="350" class="t t-b" text-anchor="start" style="fill:var(--muted)">Infinitas</text>
+<text x="514" y="368" class="t t-s" text-anchor="start">Más articulaciones que dimensiones de la tarea (un</text>
+<text x="514" y="382" class="t t-s" text-anchor="start">brazo de 3 eslabones que solo pide la posición):</text>
+<text x="514" y="396" class="t t-s" text-anchor="start">sobran grados de libertad.</text>
+</svg></div><figcaption><b>Ninguna, una, dos o infinitas.</b> A la izquierda, el espacio de trabajo del brazo de 2 eslabones (anillo punteado entre 0,1 y 0,7 m) y dos posturas que alcanzan el mismo objetivo en (0,5; 0,3) m: codo abajo (azul, <span class="math">q_1</span> = 2,48° y <span class="math">q_2</span> = 67,98°) y codo arriba (naranja, <span class="math">q_1</span> = 59,45° y <span class="math">q_2</span> = −67,98°). La cruz gris, en (0,8; 0,2) m, queda fuera del alcance. A la derecha, los cuatro casos.</figcaption></figure><div class="prose"><p>Un detalle de lenguaje que importa en la práctica: «tiene solución» depende de qué se pida. Si solo se pide la <b>posición</b> de la punta en el plano (dos números) y el brazo tiene dos articulaciones, el problema es cuadrado y las soluciones son aisladas. Si además se pidiera la <b>orientación</b> de la última pieza, el brazo de dos eslabones ya no alcanzaría casi ningún objetivo: harían falta tres articulaciones, que es el brazo de 3 eslabones del capítulo anterior.</p></div></section>
+<section><h2>Solución analítica del brazo de dos eslabones: codo arriba y codo abajo</h2><div class="prose"><p>El brazo de dos eslabones tiene una solución <b>analítica</b> (<i>closed form</i>): una fórmula, sin iterar. Se deduce con un triángulo. Sea <span class="math">(x, y)</span> el objetivo y <span class="math">r = \sqrt{x^2 + y^2}</span> su distancia al hombro. El hombro, el codo y la punta forman un triángulo de lados <span class="math">l_1</span>, <span class="math">l_2</span> y <span class="math">r</span>. Según la <b>ley de cosenos</b> (<i>law of cosines</i>), con el ángulo interior en el codo igual a <span class="math">180° - q_2</span>:</p><div class="math-display">r^2 = l_1^2 + l_2^2 - 2 l_1 l_2 \cos(180° - q_2) = l_1^2 + l_2^2 + 2 l_1 l_2 \cos q_2</div><p>Con <span class="math">r^2 = x^2 + y^2</span> se despeja el coseno del segundo ángulo:</p><div class="math-display">\cos q_2 = \frac{x^2 + y^2 - l_1^2 - l_2^2}{2\, l_1 l_2}</div><p>Aquí aparece la condición de existencia: si ese cociente queda fuera de <span class="math">[-1, 1]</span>, el objetivo no se alcanza. Si está dentro, hay dos ángulos con el mismo coseno, <span class="math">q_2 = \pm\arccos(\cdot)</span>: el signo <b>positivo</b> dobla el codo hacia abajo (en el sentido antihorario del marco del curso) y el negativo, hacia arriba.</p><p>Con <span class="math">q_2</span> conocido, el primer ángulo es el del objetivo menos el que el segundo eslabón aporta a la dirección de la punta respecto del primero:</p><div class="math-display">q_1 = \operatorname{atan2}(y, x) - \operatorname{atan2}\!\big(l_2 \sin q_2,\; l_1 + l_2 \cos q_2\big)</div><p>Se usa <code>atan2</code> (el arcotangente de dos argumentos, que conserva el cuadrante) y no <code>atan(y/x)</code>, que se rompe cuando <span class="math">x = 0</span> y confunde los cuadrantes. Con los números del curso, objetivo (0,5; 0,3) m:</p><div class="math-display">\cos q_2 = \frac{0{,}34 - 0{,}16 - 0{,}09}{0{,}24} = 0{,}375 \quad\Rightarrow\quad q_2 = \pm 67{,}98°</div><div class="math-display">q_1^{\text{abajo}} = 30{,}96° - \operatorname{atan2}(0{,}278;\ 0{,}5125) = 30{,}96° - 28{,}49° = 2{,}48°, \qquad q_1^{\text{arriba}} = 30{,}96° + 28{,}49° = 59{,}45°</div></div><figure class="fig fig-esquema" id="04-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="Solución analítica del brazo de dos eslabones con la ley de cosenos. El triángulo formado por el eslabón 1 de 0,4 metros, el eslabón 2 de 0,3 metros y la línea del hombro al objetivo de 0,583 metros. El ángulo interior en el codo es 180 menos q2. Se despeja el coseno de q2 igual a 0,375, q2 igual a más o menos 67,98 grados, y luego q1 igual al ángulo del objetivo, 30,96 grados, menos el ángulo que aporta el segundo eslabón, 28,49 grados, que da 2,48 grados para codo abajo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f04d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f04d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f04d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f04d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA LEY DE COSENOS DA q₂; LA GEOMETRÍA DEL TRIÁNGULO DA q₁</text>
+<path d="M60 340L267.8 331L320 184" class="ln" style="stroke:var(--accent);stroke-width:6;fill:none;"/>
+<circle cx="60" cy="340" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="267.8" cy="331" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="320" cy="184" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<path d="M60 340L320 184" class="ln" style="stroke:var(--good);stroke-width:2;stroke-dasharray:5 4;"/>
+<text x="182" y="258" class="t t-s t-b" text-anchor="end" style="fill:var(--good)">r = 0,583 m</text>
+<text x="163.9" y="361" class="t t-s t-b" text-anchor="middle">l₁ = 0,4 m</text>
+<text x="307.9" y="269.5" class="t t-s t-b" text-anchor="start">l₂ = 0,3 m</text>
+<path d="M102 340L102 339.1L102 338.1L101.9 337.2L101.8 336.2L101.7 335.3L101.6 334.3L101.5 333.4L101.3 332.5L101.1 331.5L100.9 330.6L100.7 329.7L100.5 328.8L100.2 327.9L99.9 327L99.6 326.1L99.3 325.2L99 324.3L98.6 323.4L98.2 322.6L97.8 321.7L97.4 320.9L97 320L96.5 319.2L96 318.4" class="ln" style="stroke:var(--good);stroke-width:1.6;fill:none;"/>
+<text x="160" y="314" class="t t-s" text-anchor="start" style="fill:var(--good)">α = 30,96°</text>
+<path d="M130 340L130 339.9L130 339.7L130 339.6L130 339.5L130 339.4L130 339.2L130 339.1L130 339L130 338.9L130 338.7L130 338.6L130 338.5L130 338.4L130 338.2L130 338.1L130 338L130 337.9L130 337.7L130 337.6L130 337.5L129.9 337.3L129.9 337.2L129.9 337.1L129.9 337" class="ln" style="stroke:var(--accent);stroke-width:1.8;fill:none;"/>
+<text x="140" y="332" class="t t-s" text-anchor="start" style="fill:var(--accent)">q₁ = 2,48°</text>
+<path d="M301.8 329.5L301.7 327.9L301.5 326.2L301.2 324.5L300.8 322.9L300.4 321.3L299.9 319.7L299.3 318.1L298.6 316.6L297.8 315.1L297 313.6L296.1 312.2L295.1 310.8L294.1 309.5L293 308.2L291.9 307L290.6 305.8L289.4 304.7L288 303.7L286.7 302.7L285.3 301.8L283.8 301L282.3 300.2L280.7 299.6L279.2 299" class="ln" style="stroke:var(--warm);stroke-width:1.8;fill:none;"/>
+<text x="303.8" y="309" class="t t-s" text-anchor="start" style="fill:var(--warm)">q₂ = 67,98°</text>
+<text x="279.8" y="371" class="t t-xs t-m" text-anchor="start">ángulo interior: 180° − q₂</text>
+<text x="52" y="360" class="t t-xs t-m" text-anchor="start">hombro</text>
+<text x="330" y="178" class="t t-s t-b" text-anchor="start">(0,5; 0,3)</text>
+<rect x="470" y="44" width="370" height="336" rx="8" class="caja" style="fill:var(--card);"/>
+<circle cx="492" cy="70" r="11" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4;"/>
+<text x="492" y="74" class="t t-s t-b" text-anchor="middle">1</text>
+<text x="512" y="72" class="t t-s t-mono t-b" text-anchor="start">r² = l₁² + l₂² + 2 l₁ l₂ cos q₂</text>
+<text x="512" y="88" class="t t-xs t-m" text-anchor="start">ley de cosenos</text>
+<circle cx="492" cy="120" r="11" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4;"/>
+<text x="492" y="124" class="t t-s t-b" text-anchor="middle">2</text>
+<text x="512" y="122" class="t t-s t-mono t-b" text-anchor="start">cos q₂ = (x² + y² − l₁² − l₂²) / (2 l₁ l₂)</text>
+<text x="512" y="138" class="t t-xs t-m" text-anchor="start">se despeja</text>
+<circle cx="492" cy="170" r="11" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4;"/>
+<text x="492" y="174" class="t t-s t-b" text-anchor="middle">3</text>
+<text x="512" y="172" class="t t-s t-mono t-b" text-anchor="start">= (0,34 − 0,25) / 0,24 = 0,375</text>
+<text x="512" y="188" class="t t-xs t-m" text-anchor="start">con el objetivo (0,5; 0,3)</text>
+<circle cx="492" cy="220" r="11" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4;"/>
+<text x="492" y="224" class="t t-s t-b" text-anchor="middle">4</text>
+<text x="512" y="222" class="t t-s t-mono t-b" text-anchor="start">q₂ = ± arccos(0,375) = ± 67,98°</text>
+<text x="512" y="238" class="t t-xs t-m" text-anchor="start">+ codo abajo, − codo arriba</text>
+<circle cx="492" cy="270" r="11" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4;"/>
+<text x="492" y="274" class="t t-s t-b" text-anchor="middle">5</text>
+<text x="512" y="272" class="t t-s t-mono t-b" text-anchor="start">q₁ = atan2(y, x) − atan2(l₂ sen q₂, l₁ + l₂ cos q₂)</text>
+<text x="512" y="288" class="t t-xs t-m" text-anchor="start">ángulo del objetivo menos el aporte del 2.º eslabón</text>
+<circle cx="492" cy="320" r="11" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4;"/>
+<text x="492" y="324" class="t t-s t-b" text-anchor="middle">6</text>
+<text x="512" y="322" class="t t-s t-mono t-b" text-anchor="start">= 30,96° − 28,49° = 2,48°</text>
+<text x="512" y="338" class="t t-xs t-m" text-anchor="start">codo abajo; con codo arriba: 59,45°</text>
+</svg></div><figcaption><b>La ley de cosenos del brazo.</b> Los dos eslabones y la línea del hombro al objetivo forman un triángulo (l₁ = 0,4 m, l₂ = 0,3 m, r = 0,583 m). A la derecha, los seis pasos: ley de cosenos, despeje de <span class="math">\cos q_2</span>, el valor 0,375, los dos signos de <span class="math">q_2</span>, la fórmula de <span class="math">q_1</span> y el resultado de 2,48° para el codo abajo.</figcaption></figure><div class="prose"><p>Se comprueba pasando los ángulos por la cinemática directa del capítulo anterior: <span class="math">0{,}4\cos 2{,}48° + 0{,}3 \cos 70{,}46° = 0{,}5</span> y <span class="math">0{,}4 \sin 2{,}48° + 0{,}3 \sin 70{,}46° = 0{,}3</span>, como debe ser.</p><p><b>¿Cuál de las dos?</b> Las matemáticas no dicen: lo decide el contexto. Un brazo que trabaja sobre una mesa suele preferir un codo para no chocar con la mesa; un robot que se mueve de una postura a otra suele elegir la solución <b>más cercana</b> a la actual, para no dar un giro enorme de un cuadro al siguiente. Los límites mecánicos de cada articulación también descartan soluciones: si <span class="math">q_2</span> solo puede ir de 0° a 150°, solo existe el codo abajo.</p><p><b>¿Hay fórmula para todos?</b> Para brazos de 6 articulaciones con los tres ejes de la muñeca que se cortan en un punto (casi todos los industriales), hay una solución analítica descubierta por Donald Pieper en su tesis de 1968, con hasta ocho posturas posibles para el mismo objetivo. Para brazos más raros, o con más articulaciones, no hay: toca iterar.</p></div></section>
+<section><h2>El jacobiano: de velocidades articulares a velocidades de la punta</h2><div class="analogia"><b>Imagínalo así</b><p>Imagina un tablero con dos perillas que mueven un lápiz sobre una hoja. Con las perillas en cierta posición, girar la primera mueve el lápiz hacia un lado y girar la segunda lo mueve hacia otro. Esa tabla de «por cada vuelta de cada perilla, el lápiz se mueve así» depende de dónde estén las perillas: en otra posición, la misma vuelta mueve el lápiz hacia otra parte. Esa tabla es el jacobiano.</p></div><div class="prose"><p>Las posiciones se relacionan de forma <b>no lineal</b> (hay senos y cosenos), pero las <b>velocidades</b> se relacionan de forma lineal. Si la punta está en <span class="math">x = f(q)</span> y las articulaciones se mueven, la regla de la cadena da</p><div class="math-display">\dot x = \frac{\partial f}{\partial q}\,\dot q = J(q)\,\dot q</div><p>La matriz <span class="math">J(q)</span> es el <b>jacobiano</b> (<i>Jacobian</i>, por Carl Jacobi): su columna <span class="math">j</span> dice cómo se mueve la punta por cada radián por segundo de la articulación <span class="math">j</span>. Para el brazo de dos eslabones, se deriva la punta,</p><div class="math-display">x = l_1 \cos q_1 + l_2 \cos(q_1 + q_2), \qquad y = l_1 \sin q_1 + l_2 \sin(q_1 + q_2)</div><p>respecto de <span class="math">q_1</span> y de <span class="math">q_2</span>:</p><div class="math-display">J(q) = \begin{pmatrix} -l_1 \sin q_1 - l_2 \sin(q_1 + q_2) &amp; -l_2 \sin(q_1 + q_2) \\ l_1 \cos q_1 + l_2 \cos(q_1 + q_2) &amp; l_2 \cos(q_1 + q_2) \end{pmatrix}</div><p>La lectura geométrica es la clave de las dos columnas: la <b>segunda</b> columna es lo que haría la punta si solo girara el codo, un giro alrededor del codo, perpendicular al segundo eslabón y de tamaño <span class="math">l_2</span>; la <b>primera</b> es el giro alrededor del hombro, perpendicular a la línea del hombro a la punta y de tamaño <span class="math">r</span> (en el brazo de dos eslabones, el giro del hombro mueve toda la cadena, y por eso suma los dos términos).</p><p>Con <span class="math">q_1</span> = 30° y <span class="math">q_2</span> = 60° se obtiene una matriz con números limpios, porque <span class="math">\sin 90° = 1</span>:</p><div class="math-display">J = \begin{pmatrix} -0{,}5 &amp; -0{,}3 \\ 0{,}346 &amp; 0 \end{pmatrix}\ \text{m}, \qquad \dot q = \begin{pmatrix} 1 \\ 0{,}5 \end{pmatrix}\ \text{rad/s} \;\Rightarrow\; \dot x = J\dot q = \begin{pmatrix} -0{,}65 \\ 0{,}346 \end{pmatrix}\ \text{m/s}</div><p>La punta sube y se va hacia la izquierda. Tiene dos usos: de ida (dados los ángulos y las velocidades, la velocidad de la punta) y de vuelta, que es lo que interesa: dada la velocidad que se <b>quiere</b> en la punta, qué velocidades pedir a las articulaciones, <span class="math">\dot q = J^{-1}\dot x</span>. Esa idea, <b>control de movimiento resuelto</b> (<i>resolved motion rate control</i>), la propuso Daniel Whitney en 1969. Tiene además un uso en la otra dirección: por el principio de los trabajos virtuales, los pares <span class="math">\tau</span> que producen una fuerza <span class="math">F</span> en la punta son <span class="math">\tau = J^\top F</span>.</p></div><figure class="fig fig-esquema" id="04-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="El jacobiano como una máquina que transforma velocidades, A la izquierda, el círculo de velocidades articulares de módulo 1 radián por segundo en el plano q1 punto, q2 punto, A la derecha, la elipse de velocidades de la punta que resulta con q1 de 30 grados y q2 de 60 grados, con semiejes 0,660 y 0,158 metros por segundo, Abajo, la matriz jacobiana con sus números," xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f04d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f04d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f04d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f04d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL JACOBIANO: UNA MATRIZ QUE CONVIERTE UN CÍRCULO EN UNA ELIPSE</text>
+<rect x="20" y="44" width="340" height="250" rx="8" class="caja" style="fill:var(--card);"/>
+<rect x="480" y="44" width="340" height="250" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="34" y="66" class="t t-s t-b" text-anchor="start">Velocidades de las articulaciones</text>
+<text x="494" y="66" class="t t-s t-b" text-anchor="start">Velocidad de la punta</text>
+<path d="M40 170L340 170" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M190 260L190 80" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<text x="340" y="184" class="t t-s t-m" text-anchor="end">q̇₁</text>
+<text x="196" y="86" class="t t-s t-m" text-anchor="start">q̇₂</text>
+<circle cx="190" cy="170" r="80" style="fill:none;stroke:var(--accent);stroke-width:2.6;"/>
+<text x="246" y="108" class="t t-s" text-anchor="start" style="fill:var(--accent)">|q̇| = 1 rad/s</text>
+<path d="M500 170L800 170" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M650 260L650 80" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<text x="800" y="184" class="t t-s t-m" text-anchor="end">ẋ</text>
+<text x="656" y="86" class="t t-s t-m" text-anchor="start">ẏ</text>
+<ellipse cx="650" cy="170" rx="92.4" ry="22.1" transform="rotate(28.8 650 170)" style="fill:none;stroke:var(--warm);stroke-width:2.6;"/>
+<path d="M650 170L730.9 214.5" class="ln" style="stroke:var(--warm);stroke-width:1.6;" marker-end="url(#f04d3-w)"/>
+<path d="M650 170L660.6 150.7" class="ln" style="stroke:var(--warm);stroke-width:1.6;" marker-end="url(#f04d3-w)"/>
+<text x="736.9" y="210.5" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">σ₁ = 0,660</text>
+<text x="666.6" y="144.7" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">σ₂ = 0,158</text>
+<path d="M375 170L465 170" class="ln" style="stroke:var(--ink);stroke-width:2.4;" marker-end="url(#f04d3-a)"/>
+<text x="420" y="156" class="t t-b" text-anchor="middle">J(q)</text>
+<text x="420" y="192" class="t t-s t-mono" text-anchor="middle">ẋ = J q̇</text>
+<rect x="20" y="308" width="800" height="76" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="34" y="330" class="t t-s t-mono" text-anchor="start">J(q) = ( −l₁ sen q₁ − l₂ sen(q₁+q₂)    −l₂ sen(q₁+q₂) ;   l₁ cos q₁ + l₂ cos(q₁+q₂)    l₂ cos(q₁+q₂) )</text>
+<text x="34" y="350" class="t t-s t-mono" text-anchor="start">Con q₁ = 30° y q₂ = 60°:  J = ( -0,500  -0,300 ;  0,346  0,000 ) m,   det J = l₁ l₂ sen q₂ = 0,104 m²</text>
+<text x="34" y="370" class="t t-s t-m" text-anchor="start">Los semiejes de la elipse son los valores singulares σ₁ y σ₂ de J; su producto es |det J|, la manipulabilidad.</text>
+</svg></div><figcaption><b>El jacobiano transforma un círculo en una elipse.</b> Cuadro izquierdo: todas las velocidades articulares de módulo 1 rad/s forman un círculo. Cuadro derecho: la punta, con <span class="math">q_1</span> = 30° y <span class="math">q_2</span> = 60°, alcanza velocidades que llenan una elipse de semiejes 0,660 y 0,158 m/s. Abajo, la forma general de J y sus números.</figcaption></figure><div class="prose"><p>La forma de esa elipse, que depende de la postura, es el tema de la sección siguiente. Para el brazo de dos eslabones el determinante sale limpio:</p><div class="math-display">\det J = \big(-l_1 \sin q_1 - l_2 \sin q_{12}\big)\, l_2 \cos q_{12} - \big(-l_2 \sin q_{12}\big)\big(l_1 \cos q_1 + l_2 \cos q_{12}\big) = l_1 l_2 \big(\sin q_{12} \cos q_1 - \cos q_{12} \sin q_1\big) = l_1 l_2 \sin q_2</div><p>con <span class="math">q_{12} = q_1 + q_2</span>. No depende de <span class="math">q_1</span>: <b>girar todo el brazo alrededor del hombro no cambia su capacidad de moverse</b>, solo su orientación.</p></div></section>
+<section><h2>Singularidades y manipulabilidad</h2><div class="prose"><p>Una <b>singularidad</b> (<i>singularity</i>) es una postura donde <span class="math">\det J = 0</span> y el jacobiano no se puede invertir. En el brazo de dos eslabones ocurre cuando <span class="math">\sin q_2 = 0</span>, es decir, con <span class="math">q_2 = 0°</span> (estirado) o <span class="math">q_2 = 180°</span> (plegado). Lo que pasa es muy visual: con el brazo totalmente estirado, <b>ninguna combinación de velocidades articulares</b> mueve la punta a lo largo del brazo, porque ambos eslabones apuntan en la misma dirección y todo giro la mueve de lado. La punta pierde un grado de libertad de velocidad, no de posición: sigue alcanzando muchos puntos, pero no puede salir de esa postura en esa dirección.</p><p>Qué tan cerca se está de una singularidad se mide con la <b>elipse de manipulabilidad</b> (<i>manipulability ellipse</i>, Yoshikawa, 1985), que es la imagen del círculo de velocidades articulares de módulo 1. Sus semiejes son los <b>valores singulares</b> (<i>singular values</i>) <span class="math">\sigma_1 \ge \sigma_2</span> de <span class="math">J</span> (la descomposición en valores singulares, SVD por <i>singular value decomposition</i>, está en <a href="https://aaramirez.github.io/mate-algebra-lineal/temario.html" target="_blank" rel="noopener">Álgebra lineal</a>) y sus direcciones, los vectores singulares izquierdos. La <b>medida de manipulabilidad</b> es el área de esa elipse, salvo <span class="math">\pi</span>:</p><div class="math-display">w(q) = \sqrt{\det(J J^\top)} = \sigma_1 \sigma_2 = |\det J| = l_1 l_2 |\sin q_2|</div><p>Con los eslabones del curso, <span class="math">w</span> vale como máximo 0,12 m² cuando <span class="math">q_2 = \pm 90°</span> y cae a cero hacia los extremos. Con el mismo <span class="math">q_1</span> = 30° y distintos <span class="math">q_2</span>:</p><div class="tbl"><table><thead><tr><th><span class="math">q_2</span></th><th><span class="math">\sigma_1</span> (m/s por rad/s)</th><th><span class="math">\sigma_2</span></th><th><span class="math">w = \sigma_1\sigma_2</span></th><th>cociente <span class="math">\sigma_1/\sigma_2</span></th></tr></thead><tbody><tr><td>90°</td><td>0,539</td><td>0,223</td><td>0,120</td><td>2,4</td></tr><tr><td>60°</td><td>0,660</td><td>0,158</td><td>0,104</td><td>4,2</td></tr><tr><td>20°</td><td>0,750</td><td>0,055</td><td>0,041</td><td>13,6</td></tr><tr><td>0°</td><td>0,762</td><td>0</td><td>0</td><td>infinito</td></tr></tbody></table></div><p>Cuando <span class="math">\sigma_2</span> cae, la elipse se aplasta en una raya: en esa dirección, la punta se mueve muy poco por mucha velocidad articular que se pida. Y al revés, para <b>invertir</b> el jacobiano hay que dividir por <span class="math">\sigma_2</span>: pedirle a la punta 1 cm/s en la dirección débil cuesta <span class="math">1/\sigma_2</span> rad/s de las articulaciones, que se dispara cerca de una singularidad. A los <span class="math">q_2</span> = 3° del ejemplo del final del capítulo, una orden de 5 cm exige velocidades articulares enormes. En un robot real los motores tienen un límite, y por eso las singularidades se <b>evitan</b> al planear trayectorias.</p></div><figure class="fig fig-comparacion" id="04-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Cuatro posturas del brazo de dos eslabones con su elipse de manipulabilidad. Con q2 de 90 grados la elipse es casi redonda y la manipulabilidad vale 0,120. Con q2 de 20 grados es alargada y vale 0,041. Con q2 de 0 grados, brazo estirado, y con q2 de 180 grados, brazo plegado, la elipse se aplasta en un segmento y la manipulabilidad vale cero: son las singularidades." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f04d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f04d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f04d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f04d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">SINGULARIDADES: LA ELIPSE SE APLASTA Y SE PIERDE UNA DIRECCIÓN</text>
+<rect x="20" y="40" width="200" height="320" rx="8" class="caja" style="fill:var(--card);"/>
+<path d="M56 250L118.4 214L91.4 167.2" class="ln" style="stroke:var(--accent);stroke-width:6;fill:none;"/>
+<circle cx="56" cy="250" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="118.4" cy="214" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="91.4" cy="167.2" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<ellipse cx="91.4" cy="167.2" rx="33.4" ry="13.8" transform="rotate(12.6 91.4 167.2)" style="fill:none;stroke:var(--warm);stroke-width:2.4;"/>
+<text x="120" y="64" class="t t-b" text-anchor="middle">q₂ = 90°</text>
+<text x="120" y="306" class="t t-s" text-anchor="middle">elipse casi redonda</text>
+<text x="120" y="326" class="t t-s t-b" text-anchor="middle">w = 0,120</text>
+<text x="120" y="344" class="t t-xs t-m" text-anchor="middle">σ₁ = 0,54  σ₂ = 0,22</text>
+<rect x="230" y="40" width="200" height="320" rx="8" class="caja" style="fill:var(--card);"/>
+<path d="M266 250L328.4 214L363.1 172.6" class="ln" style="stroke:var(--accent);stroke-width:6;fill:none;"/>
+<circle cx="266" cy="250" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="328.4" cy="214" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="363.1" cy="172.6" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<ellipse cx="363.1" cy="172.6" rx="46.5" ry="3.4" transform="rotate(49.6 363.1 172.6)" style="fill:none;stroke:var(--warm);stroke-width:2.4;"/>
+<text x="330" y="64" class="t t-b" text-anchor="middle">q₂ = 20°</text>
+<text x="330" y="306" class="t t-s" text-anchor="middle">elipse alargada</text>
+<text x="330" y="326" class="t t-s t-b" text-anchor="middle">w = 0,041</text>
+<text x="330" y="344" class="t t-xs t-m" text-anchor="middle">σ₁ = 0,75  σ₂ = 0,05</text>
+<rect x="440" y="40" width="200" height="320" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<path d="M476 250L538.4 214L585.1 187" class="ln" style="stroke:var(--accent);stroke-width:6;fill:none;"/>
+<circle cx="476" cy="250" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="538.4" cy="214" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="585.1" cy="187" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<ellipse cx="585.1" cy="187" rx="47.2" ry="0.8" transform="rotate(60 585.1 187)" style="fill:none;stroke:var(--warm);stroke-width:2.4;"/>
+<text x="540" y="64" class="t t-b" text-anchor="middle">q₂ = 0°</text>
+<text x="540" y="306" class="t t-s" text-anchor="middle">brazo estirado: singular</text>
+<text x="540" y="326" class="t t-s t-b" text-anchor="middle" style="fill:var(--warm)">w = 0</text>
+<text x="540" y="344" class="t t-xs t-m" text-anchor="middle">σ₁ = 0,76  σ₂ = 0,00</text>
+<rect x="650" y="40" width="200" height="320" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<path d="M686 250L748.4 214L701.6 241" class="ln" style="stroke:var(--accent);stroke-width:6;fill:none;"/>
+<circle cx="686" cy="250" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="748.4" cy="214" r="5" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<circle cx="701.6" cy="241" r="4" style="fill:var(--card);stroke:var(--ink);stroke-width:1.5;"/>
+<ellipse cx="701.6" cy="241" rx="19.6" ry="0.8" transform="rotate(60 701.6 241)" style="fill:none;stroke:var(--warm);stroke-width:2.4;"/>
+<text x="750" y="64" class="t t-b" text-anchor="middle">q₂ = 180°</text>
+<text x="750" y="306" class="t t-s" text-anchor="middle">brazo plegado: singular</text>
+<text x="750" y="326" class="t t-s t-b" text-anchor="middle" style="fill:var(--warm)">w = 0</text>
+<text x="750" y="344" class="t t-xs t-m" text-anchor="middle">σ₁ = 0,32  σ₂ = 0,00</text>
+</svg></div><figcaption><b>De una postura cómoda a una singularidad.</b> Con <span class="math">q_1</span> = 30° fijo, la elipse de manipulabilidad (naranja) se achata a medida que <span class="math">q_2</span> baja de 90° a 20° y se reduce a un segmento a 0° (brazo estirado) y a 180° (plegado). La manipulabilidad <span class="math">w</span> pasa de 0,120 a 0,041 y a 0.</figcaption></figure><div class="prose"><p>La <b>elipse de fuerzas</b> (<i>force ellipsoid</i>) es la dual, y se obtiene con la misma <span class="math">J</span>: sus semiejes son <span class="math">1/\sigma_i</span>. Una postura donde la punta se mueve fácil en una dirección es una donde cuesta hacer fuerza en esa misma dirección, y al revés. Es la razón por la que un brazo humano levanta un peso con el codo muy extendido (muy cerca de una singularidad: poca velocidad, mucha fuerza por poco par).</p></div><div class="lab" id="04-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Elipse de manipulabilidad: mueve el brazo y mira en qué direcciones le cuesta moverse</h3></div><p class="hint">El brazo de dos eslabones (0,4 m y 0,3 m) con la elipse de manipulabilidad dibujada en la punta: cada punto es una velocidad que la punta alcanza con velocidades articulares de módulo 1 rad/s. El fondo es el mapa de <span class="math">w = l_1 l_2 |\sin q_2|</span> sobre el espacio de trabajo (más oscuro es más manipulable). Mueve los deslizadores o arrastra la punta; el selector decide el codo que usa la solución analítica al arrastrar. Con la postura cómoda (<span class="math">q_2</span> = 90°) la elipse tiene semiejes 0,539 y 0,223 m/s, la manipulabilidad vale 0,120 y el número de condición 2,4. Con <span class="math">q_2</span> = 60° los valores son 0,660 y 0,158, con <span class="math">w</span> = 0,104 y condición 4,2. Pulsa «Brazo estirado» (<span class="math">q_2</span> = 0°): <span class="math">\sigma_2</span> cae a 0, la elipse es una raya sobre la dirección del brazo y la lectura avisa de la singularidad. Mueve <span class="math">q_1</span> y comprueba que <span class="math">\sigma_1</span>, <span class="math">\sigma_2</span> y <span class="math">w</span> <b>no cambian</b>: el brazo gira entero y su forma de moverse es la misma, aunque la elipse gire con él. Activa la elipse de fuerzas (verde): es larga justo donde la de velocidades es corta.</p><style>
+[id="04-lab-2"] .r42-par{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="04-lab-2"] .r42-par figure{margin:0;display:grid;gap:4px}
+[id="04-lab-2"] .r42-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="04-lab-2"] .r42-par canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card);touch-action:none}
+[id="04-lab-2"] #r42-c{cursor:crosshair}
+[id="04-lab-2"] .r42-chk{display:flex;align-items:center;gap:6px;font:500 .84rem var(--f-display);color:var(--muted)}
+@media (max-width:700px){[id="04-lab-2"] .r42-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Ángulo q₁ (°) <output id="r42-q1-o">30</output><input id="r42-q1" type="range" min="-180" max="180" step="1" value="30" aria-label="Ángulo de la primera articulación, en grados"></label>
+  <label class="ctl">Ángulo q₂ (°) <output id="r42-q2-o">60</output><input id="r42-q2" type="range" min="-180" max="180" step="1" value="60" aria-label="Ángulo de la segunda articulación respecto del primer eslabón, en grados"></label>
+</div>
+<div class="opciones">
+  <label>Al arrastrar la punta
+    <select id="r42-cod" aria-label="Codo que usa la solución analítica al arrastrar la punta">
+      <option value="abajo" selected>codo abajo (q₂ positivo)</option>
+      <option value="arriba">codo arriba (q₂ negativo)</option>
+    </select>
+  </label>
+  <label class="r42-chk"><span><input type="checkbox" id="r42-mapa" checked> Mapa de manipulabilidad del espacio de trabajo</span></label>
+  <label class="r42-chk"><span><input type="checkbox" id="r42-fza"> Dibujar también la elipse de fuerzas (verde, a escala arbitraria)</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r42-b1">Postura cómoda (q₂ = 90°)</button>
+  <button type="button" id="r42-b2">Brazo estirado (q₂ = 0°)</button>
+  <button type="button" id="r42-b3">Brazo plegado (q₂ = 180°)</button>
+</div>
+<div class="r42-par">
+  <figure><canvas id="r42-c" width="560" height="480" role="img" aria-label="El brazo de dos eslabones con la elipse de manipulabilidad dibujada en la punta y, de fondo, el mapa de manipulabilidad del espacio de trabajo. Arrastra la punta para moverlo."></canvas><figcaption>Elipse naranja: adónde puede ir la punta en 1 s con velocidades articulares de módulo 1 rad/s</figcaption></figure>
+  <figure><canvas id="r42-g" width="360" height="300" role="img" aria-label="Gráfica de los dos valores singulares y de la manipulabilidad en función de q2, con la posición actual marcada"></canvas><figcaption>Valores singulares σ₁, σ₂ y manipulabilidad según q₂</figcaption></figure>
+</div>
+<div class="readout texto" id="r42-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Solución numérica: Newton-Raphson, pseudoinversa y mínimos cuadrados amortiguados</h2><div class="prose"><p>La solución analítica es un lujo. Un brazo de 7 articulaciones, un humanoide o cualquier robot con una geometría rara no la tienen, y casi siempre hay otras restricciones. La alternativa general es <b>iterar</b>: partir de la postura actual <span class="math">q_0</span>, ver cuánto falta y corregir con el jacobiano, que es la mejor aproximación lineal en ese punto.</p><p>Sea <span class="math">e = x_d - f(q)</span> el error entre el objetivo <span class="math">x_d</span> y la punta actual. Se linealiza: <span class="math">f(q + \Delta q) \approx f(q) + J\Delta q</span>. Se pide que esa aproximación caiga justo en el objetivo, <span class="math">J \Delta q = e</span>, y se despeja:</p><div class="math-display">\Delta q = J^{-1} e, \qquad q \leftarrow q + \Delta q</div><p>Esa es la iteración de <b>Newton-Raphson</b> (<i>Newton-Raphson method</i>) para resolver <span class="math">f(q) = x_d</span>: se repite hasta que <span class="math">\lVert e \rVert</span> sea menor que una tolerancia. Cerca de la solución converge <b>cuadráticamente</b>: el error se eleva al cuadrado en cada paso. Para el objetivo (0,5; 0,3) m desde <span class="math">q</span> = (30°, 30°) con los eslabones del curso, los errores son 0,160 m, 0,120, 0,0149, 0,00034 y menos de una millonésima: cuatro iteraciones y se llega a <span class="math">q</span> = (2,48°, 67,98°), la solución codo abajo de antes. Desde otro punto de partida, llegaría a la otra: la postura inicial decide qué solución se encuentra.</p><p>Pero hay dos problemas: <span class="math">J</span> puede no ser cuadrada (un brazo de 3 eslabones con una tarea de 2 números tiene una <span class="math">J</span> de 2 × 3) y puede ser singular. Los dos se resuelven con la <b>pseudoinversa</b> (<i>pseudoinverse</i>, de Moore y Penrose) <span class="math">J^+</span>, que existe siempre. Para una <span class="math">J</span> de <span class="math">m \times n</span> con filas independientes (<span class="math">m \le n</span>):</p><div class="math-display">J^+ = J^\top \big(J J^\top\big)^{-1}, \qquad \Delta q = J^+ e</div><p>Entre todos los <span class="math">\Delta q</span> que cumplen <span class="math">J \Delta q = e</span> (hay infinitos si <span class="math">n &gt; m</span>), escoge el <b>más corto</b>, el de menor <span class="math">\lVert \Delta q \rVert</span>: el movimiento más económico. (La forma general usa la descomposición en valores singulares, <span class="math">J = U \Sigma V^\top \Rightarrow J^+ = V \Sigma^+ U^\top</span>, donde <span class="math">\Sigma^+</span> invierte los <span class="math">\sigma_i</span> distintos de cero.)</p><p>La pseudoinversa no resuelve del todo la singularidad: cerca de ella, <span class="math">\sigma_2</span> es pequeño y <span class="math">1/\sigma_2</span> enorme. Para una singularidad real hay que ceder algo. Los <b>mínimos cuadrados amortiguados</b> (<i>damped least squares</i>, DLS; Nakamura y Hanafusa, y Wampler, 1986) piden el paso que minimiza <b>dos</b> cosas a la vez: el error que queda y el tamaño del paso,</p><div class="math-display">\min_{\Delta q}\; \lVert J\Delta q - e \rVert^2 + \lambda^2 \lVert \Delta q \rVert^2 \quad\Rightarrow\quad \Delta q = J^\top \big(J J^\top + \lambda^2 I\big)^{-1} e</div><p>El parámetro <span class="math">\lambda</span> (el <b>amortiguamiento</b>) es el precio de dar pasos grandes. Con <span class="math">\lambda = 0</span> es la pseudoinversa; con <span class="math">\lambda</span> grande, el paso se reduce a <span class="math">\Delta q \approx J^\top e / \lambda^2</span>, la <b>transpuesta del jacobiano</b>, que no invierte nada y nunca explota, pero avanza despacio. En términos de los valores singulares, cada dirección se escala por <span class="math">\sigma_i/(\sigma_i^2 + \lambda^2)</span> en lugar de <span class="math">1/\sigma_i</span>: para <span class="math">\sigma_i \gg \lambda</span> es igual, y para <span class="math">\sigma_i \to 0</span> vale <span class="math">\sigma_i/\lambda^2 \to 0</span>, no infinito. El costo: cerca de una singularidad la punta <b>no llega</b> del todo al objetivo.</p></div><figure class="fig fig-flujo" id="04-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="El lazo de la cinemática inversa numérica y tres maneras de invertir el jacobiano. Se calcula el error entre el objetivo y la punta, se obtiene un incremento de ángulos con la pseudoinversa o con mínimos cuadrados amortiguados, se actualizan los ángulos y se repite. Cerca de una singularidad con q1 de 20 grados y q2 de 3 grados, la pseudoinversa pide 137 y menos 319 grados en un paso, y el método amortiguado con lambda 0,05 pide 3,7 y menos 8,4 grados." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f04d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f04d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f04d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f04d5-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">CINEMÁTICA INVERSA NUMÉRICA: REPETIR UN PASO DE JACOBIANO</text>
+<rect x="20" y="50" width="170" height="64" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="105" y="76" class="t t-b" text-anchor="middle">Error</text>
+<text x="105" y="98" class="t t-s t-mono" text-anchor="middle">e = x_obj − f(q)</text>
+<path d="M192 82L227 82" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f04d5-m)"/>
+<rect x="230" y="50" width="170" height="64" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="315" y="76" class="t t-b" text-anchor="middle">Invertir J</text>
+<text x="315" y="98" class="t t-s t-mono" text-anchor="middle">Δq = J⁺ e</text>
+<path d="M402 82L437 82" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f04d5-m)"/>
+<rect x="440" y="50" width="170" height="64" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="525" y="76" class="t t-b" text-anchor="middle">Avanzar</text>
+<text x="525" y="98" class="t t-s t-mono" text-anchor="middle">q ← q + Δq</text>
+<path d="M612 82L647 82" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f04d5-m)"/>
+<rect x="650" y="50" width="170" height="64" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="735" y="76" class="t t-b" text-anchor="middle">Punta nueva</text>
+<text x="735" y="98" class="t t-s t-mono" text-anchor="middle">x = f(q) (directa)</text>
+<path d="M735 116L735 140L105 140L105 116" class="ln" style="stroke:var(--good);stroke-width:2;fill:none;" marker-end="url(#f04d5-g)"/>
+<text x="430" y="158" class="t t-s t-m" text-anchor="middle">se repite hasta que |e| &lt; tolerancia (Newton-Raphson: cuadráticamente rápido cerca de la solución)</text>
+<rect x="20" y="186" width="268" height="232" rx="8" class="caja" style="fill:var(--card);stroke:var(--muted);stroke-width:2;"/>
+<text x="154" y="214" class="t t-b" text-anchor="middle">Transpuesta</text>
+<text x="154" y="240" class="t t-s t-mono t-b" text-anchor="middle">Δq = α Jᵀ e</text>
+<text x="154" y="266" class="t t-s" text-anchor="middle">barata, nunca invierte nada; lenta</text>
+<text x="154" y="316" class="t t-s t-m" text-anchor="middle">sin inversas: no falla</text>
+<text x="154" y="334" class="t t-s t-b" text-anchor="middle">converge despacio</text>
+<rect x="302" y="186" width="268" height="232" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<text x="436" y="214" class="t t-b" text-anchor="middle" style="fill:var(--warm)">Pseudoinversa</text>
+<text x="436" y="240" class="t t-s t-mono t-b" text-anchor="middle">Δq = Jᵀ (J Jᵀ)⁻¹ e</text>
+<text x="436" y="266" class="t t-s" text-anchor="middle">el paso más corto que logra el error</text>
+<text x="436" y="316" class="t t-s t-m" text-anchor="middle">cerca de una singularidad:</text>
+<text x="436" y="334" class="t t-s t-b" text-anchor="middle" style="fill:var(--warm)">q̇ = 137° y −319° en un paso</text>
+<rect x="584" y="186" width="268" height="232" rx="8" class="caja" style="fill:var(--card);stroke:var(--good);stroke-width:2;"/>
+<text x="718" y="214" class="t t-b" text-anchor="middle" style="fill:var(--good)">Amortiguada (DLS)</text>
+<text x="718" y="240" class="t t-s t-mono t-b" text-anchor="middle">Δq = Jᵀ (J Jᵀ + λ² I)⁻¹ e</text>
+<text x="718" y="266" class="t t-s" text-anchor="middle">cambia exactitud por pasos acotados</text>
+<text x="718" y="316" class="t t-s t-m" text-anchor="middle">λ = 0,05: 3,7° y −8,4°</text>
+<text x="718" y="334" class="t t-s t-b" text-anchor="middle" style="fill:var(--good)">no llega del todo, no explota</text>
+<text x="20" y="436" class="t t-xs t-m" text-anchor="start">Ejemplo de las tres columnas: q = (20°, 3°), objetivo 5 cm más allá de la punta; |q̇| en grados por paso.</text>
+</svg></div><figcaption><b>El lazo numérico y tres maneras de invertir.</b> Arriba, el ciclo: error, paso con el jacobiano, actualizar <span class="math">q</span>, cinemática directa, repetir. Abajo, comparación en una situación real: <span class="math">q</span> = (20°, 3°) con un objetivo 5 cm más allá del alcance. La transpuesta es lenta pero segura; la pseudoinversa pide 137° y −319° en un paso; la amortiguada con λ = 0,05 pide 3,7° y −8,4°.</figcaption></figure><div class="prose"><p>Un ejemplo con números (lo reproduce la práctica de abajo): con <span class="math">q = (20°, 3°)</span> el brazo casi estirado, un objetivo 5 cm más allá del alcance, la pseudoinversa pide un paso de 136,85° y −319,06°: a 20 pasos por segundo serían 111 rad/s, más de lo que ningún motor da. Con <span class="math">\lambda</span> = 0,05, el paso es de 3,71° y −8,42°, que la punta aprovecha poco (1,8 mm de 5 cm), pero es seguro. Y con <span class="math">\lambda</span> = 0,02: 19,97° y −46,36° (7,4 mm).</p></div><div class="lab" id="04-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Arrastra el objetivo y mira al brazo seguirlo con la pseudoinversa, y qué pasa cerca de una singularidad</h3></div><p class="hint">En cada cuadro, el brazo da un paso de <span class="math">\dot q = J^{+}\,k\,e</span> (o su versión amortiguada) con el error <span class="math">e</span> entre la cruz verde y su punta, y el motor limita la velocidad articular a 8 rad/s (la gráfica de la derecha muestra la que se <b>pedía</b> antes de limitarla, en escala de raíz). Con «Objetivo (0,5; 0,3)» y la pseudoinversa, el brazo llega en 1,0 s con una velocidad pedida máxima de 3 rad/s, y termina en la solución codo arriba (59,5° y −68°) porque así empezó. Con «Cerca del borde (0,69; 0)» llega en 1,2 s (4,7 rad/s de pico) a q₁ = 8,4° y q₂ = −19,6°: la manipulabilidad es 0,040, un tercio de la máxima. Pulsa «Fuera de alcance (0,8; 0,2)»: es la prueba. Con la pseudoinversa, la velocidad pedida llega a 64,5 rad/s, el motor la recorta a 8 y el brazo queda con <span class="math">q_2</span> de unos 3°, al borde de la singularidad, sin llegar nunca (el error mínimo posible es 12,5 cm). Cambia a mínimos cuadrados amortiguados con λ = 0,05: el pico baja a 6,9 rad/s, el brazo se estira en silencio hasta <span class="math">q_2</span> = 0° y se queda a 12,5 cm del objetivo. Sube λ a 0,15 y el brazo llega, pero mucho más lento: a (0,69; 0) tarda 4,9 s en vez de 1,2. Con 3 eslabones y «Objetivo (0,5; 0,3)», el brazo llega con 0,4 rad/s de pico; la casilla del espacio nulo lo deja en otra postura con la misma punta (74°, −84°, −7° en vez de 72°, −76°, −33°).</p><style>
+[id="04-lab-1"] .r41-par{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="04-lab-1"] .r41-par figure{margin:0;display:grid;gap:4px}
+[id="04-lab-1"] .r41-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="04-lab-1"] .r41-par canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card);touch-action:none;cursor:crosshair}
+[id="04-lab-1"] .r41-chk{display:flex;align-items:center;gap:6px;font:500 .84rem var(--f-display);color:var(--muted)}
+@media (max-width:700px){[id="04-lab-1"] .r41-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Ganancia k (1/s) <output id="r41-k-o">5</output><input id="r41-k" type="range" min="1" max="15" step="1" value="5" aria-label="Ganancia del seguimiento: la velocidad pedida a la punta es k por el error"></label>
+  <label class="ctl">Amortiguamiento λ <output id="r41-l-o">0,05</output><input id="r41-l" type="range" min="0" max="0.2" step="0.005" value="0.05" aria-label="Amortiguamiento lambda de los mínimos cuadrados amortiguados; con cero es la pseudoinversa"></label>
+</div>
+<div class="opciones">
+  <label>Método
+    <select id="r41-met" aria-label="Método para invertir el jacobiano">
+      <option value="pinv">Pseudoinversa (λ = 0)</option>
+      <option value="dls" selected>Mínimos cuadrados amortiguados (λ del deslizador)</option>
+    </select>
+  </label>
+  <label>Eslabones
+    <select id="r41-n" aria-label="Número de eslabones del brazo">
+      <option value="2" selected>2 eslabones (0,4 m y 0,3 m)</option>
+      <option value="3">3 eslabones (+ 0,1 m): redundante</option>
+    </select>
+  </label>
+  <label class="r41-chk"><span><input type="checkbox" id="r41-nul"> Con 3 eslabones, mantener la postura cómoda en el espacio nulo</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r41-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r41-reset">Reiniciar</button>
+  <button type="button" id="r41-b1">Objetivo (0,5; 0,3)</button>
+  <button type="button" id="r41-b2">Cerca del borde (0,69; 0)</button>
+  <button type="button" id="r41-b3">Fuera de alcance (0,8; 0,2)</button>
+</div>
+<div class="r41-par">
+  <figure><canvas id="r41-c" width="560" height="480" role="img" aria-label="El brazo planar con su espacio de trabajo (anillo punteado), el objetivo (cruz) y el rastro de la punta. Arrastra el objetivo con el ratón o el dedo."></canvas><figcaption>Arrastra la cruz: el brazo la sigue con un paso de jacobiano por cuadro</figcaption></figure>
+  <figure><canvas id="r41-g" width="360" height="300" role="img" aria-label="Gráfica de la velocidad articular que pide el método a lo largo del tiempo, con la línea del límite de 8 radianes por segundo"></canvas><figcaption>Velocidad articular pedida (rad/s, escala de raíz) y su límite</figcaption></figure>
+</div>
+<div class="readout texto" id="r41-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Redundancia: usar los grados de libertad que sobran</h2><div class="prose"><p>Un brazo es <b>redundante</b> (<i>redundant</i>) cuando tiene más grados de libertad que los que pide la tarea. El brazo de 3 eslabones del curso, para posicionar la punta (2 números), tiene <span class="math">n - m = 1</span> grado de libertad de sobra; un brazo de 7 articulaciones (el de muchos robots colaborativos) para una tarea de 6 tiene 1. Por eso las soluciones son infinitas, pero hay más: <b>los grados de libertad sobrantes son útiles</b>. Permiten esquivar obstáculos con el codo, alejarse de los límites articulares o de las singularidades, o mantener una postura cómoda, todo mientras la punta no se mueve.</p><p>El truco es que <span class="math">J</span> tiene un <b>espacio nulo</b> (<i>null space</i>): movimientos de las articulaciones, <span class="math">\dot q_N</span>, tales que <span class="math">J\dot q_N = 0</span> y la punta no se mueve. El <b>proyector al espacio nulo</b> es <span class="math">N = I - J^+ J</span>, y la solución general de velocidades para la tarea <span class="math">\dot x</span> es</p><div class="math-display">\dot q = J^+ \dot x + (I - J^+ J)\,\dot q_0</div><p>El primer término cumple la tarea con el movimiento más corto; el segundo es un movimiento <b>secundario</b> cualquiera <span class="math">\dot q_0</span>, proyectado para que <b>no afecte la punta</b>. Se escoge <span class="math">\dot q_0</span> como la bajada de una función de costo <span class="math">H(q)</span> (por ejemplo, la distancia a una postura cómoda <span class="math">q^*</span>): <span class="math">\dot q_0 = -k\,\nabla H</span>. Es la idea de Alain Liégeois (1977), y la usan los robots que persiguen varios objetivos con prioridades: el principal (la punta) manda, el secundario usa lo que le sobra.</p><p>Con el brazo de 3 eslabones, partiendo de <span class="math">q</span> = (40°, −50°, 30°) con la punta en (0,696; 0,239) m y una postura cómoda <span class="math">q^*</span> = (60°, −60°, 0°), el movimiento en el espacio nulo lo lleva a (42,07°, −46,88°, 2,77°) <b>sin mover la punta</b> (error de 10⁻¹⁷ m): el tercer eslabón, el de la muñeca, se endereza hacia 0° y los otros dos se acomodan para compensarlo.</p><p>La redundancia también tiene un costo: la pseudoinversa se calcula para una <span class="math">J</span> de <span class="math">2 \times 3</span> y el resultado depende de la trayectoria que siga la punta en el espacio de la tarea: puede acumular movimientos en el espacio nulo que, al volver al punto de partida, no vuelven a la postura original (el movimiento de la punta es cíclico, el de las articulaciones no). Por eso muchos controladores incluyen un término como el anterior.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Resuelve la cinemática inversa del brazo: analítica, numérica y con redundancia</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno activado (<code>pip install numpy matplotlib</code>, <a href="01-que-es-un-robot.html">capítulo 1</a>). Este script no usa la casa: solo el brazo del curso.</p><ol class="steps"><li><span>Guarda este script como <code>inversa.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""inversa.py: cinemática inversa del brazo planar del curso (l1 = 0,4 m, l2 = 0,3 m, l3 = 0,1 m).</span>
+<span class="ln"></span>
+<span class="ln">Uso:  python inversa.py     imprime las soluciones y guarda inversa.png</span>
+<span class="ln">"""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">L = np.array([0.4, 0.3, 0.1])          # eslabones; el brazo de 2 usa los dos primeros</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def directa(q, l=L):</span>
+<span class="ln">    """Cinemática directa: ángulos relativos -&gt; puntos de las articulaciones y la punta."""</span>
+<span class="ln">    a = np.cumsum(q)</span>
+<span class="ln">    pts = np.vstack([[0, 0], np.cumsum(np.c_[l[:len(q)] * np.cos(a), l[:len(q)] * np.sin(a)], axis=0)])</span>
+<span class="ln">    return pts</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def punta(q, l=L):</span>
+<span class="ln">    return directa(q, l)[-1]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def inversa2(x, y, codo_arriba=False):</span>
+<span class="ln">    """Solución analítica del brazo de 2 eslabones (ley de cosenos). None si no se alcanza."""</span>
+<span class="ln">    l1, l2 = L[0], L[1]</span>
+<span class="ln">    c2 = (x * x + y * y - l1 * l1 - l2 * l2) / (2 * l1 * l2)</span>
+<span class="ln">    if abs(c2) &gt; 1:</span>
+<span class="ln">        return None</span>
+<span class="ln">    q2 = (-1 if codo_arriba else 1) * np.arccos(c2)</span>
+<span class="ln">    q1 = np.arctan2(y, x) - np.arctan2(l2 * np.sin(q2), l1 + l2 * np.cos(q2))</span>
+<span class="ln">    return np.array([q1, q2])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def jacobiano(q, l=L):</span>
+<span class="ln">    """Jacobiano 2 x n de la posición de la punta respecto de los ángulos relativos."""</span>
+<span class="ln">    n = len(q)</span>
+<span class="ln">    a = np.cumsum(q)</span>
+<span class="ln">    J = np.zeros((2, n))</span>
+<span class="ln">    for j in range(n):                 # la articulación j mueve todo lo que cuelga de ella</span>
+<span class="ln">        J[0, j] = -np.sum(l[j:n] * np.sin(a[j:n]))</span>
+<span class="ln">        J[1, j] = np.sum(l[j:n] * np.cos(a[j:n]))</span>
+<span class="ln">    return J</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def manipulabilidad(q, l=L):</span>
+<span class="ln">    J = jacobiano(q, l)</span>
+<span class="ln">    return np.sqrt(np.linalg.det(J @ J.T))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def newton(objetivo, q0, l=L, tol=1e-6, maximo=50):</span>
+<span class="ln">    """Newton-Raphson con la pseudoinversa; devuelve q y las iteraciones usadas."""</span>
+<span class="ln">    q = np.array(q0, float)</span>
+<span class="ln">    for it in range(maximo):</span>
+<span class="ln">        e = objetivo - punta(q, l)</span>
+<span class="ln">        if np.linalg.norm(e) &lt; tol:</span>
+<span class="ln">            return q, it</span>
+<span class="ln">        q = q + np.linalg.pinv(jacobiano(q, l)) @ e</span>
+<span class="ln">    return q, maximo</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def paso_dls(q, e, lam, l=L):</span>
+<span class="ln">    """Un paso de mínimos cuadrados amortiguados: dq = J^T (J J^T + lam^2 I)^-1 e."""</span>
+<span class="ln">    J = jacobiano(q, l)</span>
+<span class="ln">    return J.T @ np.linalg.solve(J @ J.T + lam ** 2 * np.eye(2), e)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def deg(q):</span>
+<span class="ln">    return np.degrees(q).round(2)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    objetivo = np.array([0.5, 0.3])</span>
+<span class="ln">    print(f"--- Solución analítica de ({objetivo[0]:.1f}, {objetivo[1]:.1f}) m")</span>
+<span class="ln">    for nombre, arriba in (("codo abajo", False), ("codo arriba", True)):</span>
+<span class="ln">        q = inversa2(*objetivo, arriba)</span>
+<span class="ln">        if q is None:</span>
+<span class="ln">            print(f"{nombre}: el objetivo no se alcanza")</span>
+<span class="ln">            continue</span>
+<span class="ln">        print(f"{nombre}: q1 = {deg(q)[0]:.2f}°, q2 = {deg(q)[1]:.2f}°  -&gt; punta {punta(q[:2]).round(4)}")</span>
+<span class="ln">    print("Objetivo fuera del alcance (0,8; 0):", inversa2(0.8, 0.0))</span>
+<span class="ln"></span>
+<span class="ln">    print("--- Jacobiano y determinante")</span>
+<span class="ln">    for q2 in (90, 45, 10, 0):</span>
+<span class="ln">        q = np.radians([30, q2])</span>
+<span class="ln">        J = jacobiano(q[:2])</span>
+<span class="ln">        print(f"q2 = {q2:3d}°: det J = {np.linalg.det(J):.4f}  (l1 l2 sin q2 = {0.4 * 0.3 * np.sin(q[1]):.4f})  "</span>
+<span class="ln">              f"w = {manipulabilidad(q[:2]):.4f}  número de condición = {np.linalg.cond(J):.1f}")</span>
+<span class="ln"></span>
+<span class="ln">    print("--- Newton-Raphson desde q = (30°, 30°)")</span>
+<span class="ln">    q, it = newton(objetivo, np.radians([30, 30]), L[:2])</span>
+<span class="ln">    print(f"se detiene en {it} iteraciones con q = {deg(q)} grados y error {np.linalg.norm(objetivo - punta(q[:2])):.1e} m")</span>
+<span class="ln"></span>
+<span class="ln">    print("--- Cerca de una singularidad: q = (20°, 3°), objetivo 5 cm más lejos en la dirección de la punta")</span>
+<span class="ln">    q = np.radians([20, 3])</span>
+<span class="ln">    e = 0.05 * np.array([np.cos(np.radians(23)), np.sin(np.radians(23))])</span>
+<span class="ln">    print(f"error pedido {e.round(3)}, w = {manipulabilidad(q):.4f}")</span>
+<span class="ln">    dt = 0.05</span>
+<span class="ln">    pinv = np.linalg.pinv(jacobiano(q)) @ e</span>
+<span class="ln">    print(f"pseudoinversa: dq = {deg(pinv)} grados  -&gt; velocidad articular máxima {np.abs(pinv).max() / dt:.1f} rad/s")</span>
+<span class="ln">    for lam in (0.02, 0.05, 0.1):</span>
+<span class="ln">        d = paso_dls(q, e, lam)</span>
+<span class="ln">        print(f"DLS lambda = {lam}: dq = {deg(d)} grados, la punta avanza {np.linalg.norm(jacobiano(q) @ d):.4f} m de {np.linalg.norm(e):.4f}")</span>
+<span class="ln"></span>
+<span class="ln">    print("--- Redundancia: brazo de 3 eslabones; la punta se queda y el codo busca su postura preferida")</span>
+<span class="ln">    q = np.radians([40, -50, 30])</span>
+<span class="ln">    q_pref = np.radians([60, -60, 0])             # postura cómoda: el segundo eslabón no se dobla de más</span>
+<span class="ln">    meta = punta(q)</span>
+<span class="ln">    print(f"punta {meta.round(4)}, ángulos iniciales {deg(q)} grados")</span>
+<span class="ln">    for k in range(300):</span>
+<span class="ln">        J = jacobiano(q)</span>
+<span class="ln">        Jp = np.linalg.pinv(J)</span>
+<span class="ln">        N = np.eye(3) - Jp @ J                   # proyector al espacio nulo</span>
+<span class="ln">        q = q + 0.05 * (Jp @ (meta - punta(q)) * 10 + N @ (q_pref - q) * 2)</span>
+<span class="ln">    print(f"punta {punta(q).round(4)} (error {np.linalg.norm(punta(q) - meta):.1e} m), ángulos finales {deg(q)} grados")</span>
+<span class="ln"></span>
+<span class="ln">    import matplotlib</span>
+<span class="ln">    matplotlib.use("Agg")</span>
+<span class="ln">    import matplotlib.pyplot as plt</span>
+<span class="ln">    from matplotlib.patches import Circle, Ellipse</span>
+<span class="ln">    fig, ax = plt.subplots(figsize=(6, 6))</span>
+<span class="ln">    ax.add_patch(Circle((0, 0), 0.7, fill=False, ls="--", color="gray"))</span>
+<span class="ln">    ax.add_patch(Circle((0, 0), 0.1, fill=False, ls="--", color="gray"))</span>
+<span class="ln">    for arriba, color in ((False, "#2a6fdb"), (True, "#d1495b")):</span>
+<span class="ln">        q = inversa2(*objetivo, arriba)</span>
+<span class="ln">        if q is None:</span>
+<span class="ln">            continue</span>
+<span class="ln">        p = directa(q)</span>
+<span class="ln">        ax.plot(p[:, 0], p[:, 1], "o-", color=color, lw=3, label="codo arriba" if arriba else "codo abajo")</span>
+<span class="ln">    ax.plot(*objetivo, "k*", ms=14)</span>
+<span class="ln">    q = np.radians([30, 50])</span>
+<span class="ln">    p = directa(q)</span>
+<span class="ln">    ax.plot(p[:, 0], p[:, 1], "o-", color="#555", lw=2)</span>
+<span class="ln">    U, S, _ = np.linalg.svd(jacobiano(q))</span>
+<span class="ln">    ax.add_patch(Ellipse(p[-1], 2 * S[0] * 0.3, 2 * S[1] * 0.3, angle=np.degrees(np.arctan2(U[1, 0], U[0, 0])),</span>
+<span class="ln">                         fill=False, color="#e08a1e", lw=2))</span>
+<span class="ln">    ax.set_aspect("equal")</span>
+<span class="ln">    ax.set_xlim(-0.2, 0.8)</span>
+<span class="ln">    ax.set_ylim(-0.2, 0.8)</span>
+<span class="ln">    if ax.get_legend_handles_labels()[0]:</span>
+<span class="ln">        ax.legend()</span>
+<span class="ln">    ax.set_title("Dos soluciones para la misma punta y una elipse de manipulabilidad")</span>
+<span class="ln">    fig.savefig("inversa.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">    print("Listo: inversa.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 141 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Con el entorno activado, ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python inversa.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>inversa.png</code>. Cambia el punto de partida de Newton, <code>np.radians([30, 30])</code>, por <code>np.radians([80, -80])</code> y vuelve a ejecutarlo. Después cambia el objetivo <code>np.array([0.5, 0.3])</code> por <code>np.array([0.6, 0.5])</code>.</span></li></ol><p><b>Qué observar:</b> para (0,5; 0,3), el script imprime <code>q1 = 2.48°, q2 = 67.98°</code> (codo abajo) y <code>q1 = 59.45°, q2 = -67.98°</code> (codo arriba), y las dos llevan la punta a <code>[0.5 0.3]</code>. El objetivo (0,8; 0) devuelve <code>None</code>: está a 0,8 m y el alcance es 0,7. El determinante coincide con <span class="math">l_1 l_2 \sin q_2</span> (0,1200 a 90°, 0,0208 a 10°, 0 a 0°), y el número de condición pasa de 2,4 a infinito. Newton se detiene en 4 iteraciones en <code>[ 2.48 67.98]</code> (el codo abajo), y con el punto de partida <code>[80, -80]</code> llega, también en 4, a la otra solución, <code>[ 59.45 -67.98]</code>. En el ejemplo cerca de la singularidad, la pseudoinversa pide un paso de <code>[136.85 -319.06]</code> grados (111,4 rad/s con Δt = 0,05 s) y el amortiguado con λ = 0,05 pide <code>[3.71 -8.42]</code> grados. La redundancia deja la punta en <code>[0.6958 0.2392]</code> antes y después, mientras los ángulos van de (40°, −50°, 30°) a (42,07°, −46,88°, 2,77°). Con el objetivo (0,6; 0,5), a 0,78 m del hombro, el script imprime «el objetivo no se alcanza» para los dos codos y Newton se detiene sin converger.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> MoveIt 2, el marco de planificación de manipuladores sobre ROS 2 (<i>Robot Operating System</i>, sistema operativo para robots), resuelve la cinemática inversa con un complemento intercambiable: por omisión uno numérico basado en la biblioteca KDL (<i>Kinematics and Dynamics Library</i>, biblioteca de cinemática y dinámica de OROCOS; la pseudoinversa del jacobiano que se vio aquí), alternativas como TRAC-IK y, para brazos con muñeca esférica, IKFast, que genera automáticamente el código de la solución analítica de cada robot (a partir del trabajo de Rosen Diankov en OpenRAVE). En animación por computadora y videojuegos se usan variantes baratas (CCD, <i>cyclic coordinate descent</i>, y FABRIK, <i>Forward And Backward Reaching Inverse Kinematics</i>, cinemática inversa por alcance hacia atrás y hacia adelante) para que un personaje alcance un objeto sin resolver un jacobiano en cada cuadro. Y bibliotecas de dinámica como Pinocchio calculan el jacobiano de cualquier robot descrito en un archivo de texto (URDF, <i>Unified Robot Description Format</i>). La <a href="05-dinamica.html">simulación del capítulo 5</a> y el <a href="07-control.html">control del capítulo 7</a> los usan en cada paso.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La <b>cinemática inversa</b> pregunta qué ángulos ponen la punta donde se quiere, y puede tener ninguna, una o muchas respuestas. En el brazo de dos eslabones la <b>ley de cosenos</b> da las dos posturas, codo abajo y codo arriba. Para todo lo demás está el <b>jacobiano</b> <span class="math">J(q)</span>, la matriz que <b>linealiza</b> al robot en cada postura: <span class="math">\dot x = J\dot q</span>, con <span class="math">\det J = l_1 l_2 \sin q_2</span> en el brazo del curso. Sus valores singulares son los semiejes de la <b>elipse de manipulabilidad</b>, y donde uno se anula hay una <b>singularidad</b>. Invertirlo es el paso de cada método numérico: Newton-Raphson con la <b>pseudoinversa</b> <span class="math">J^+ = J^\top(JJ^\top)^{-1}</span>, los <b>mínimos cuadrados amortiguados</b> <span class="math">J^\top(JJ^\top + \lambda^2 I)^{-1}</span> que cambian exactitud por pasos acotados, y el <b>espacio nulo</b> <span class="math">I - J^+J</span> para usar los grados de libertad sobrantes. El jacobiano linealiza el robot: invierte velocidades donde no se puede invertir la geometría.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Se alcanza el objetivo (0,6; 0,5) m con el brazo de 0,4 m y 0,3 m? ¿Y el (0,05; 0,05) m?</summary><p>El primero está a <span class="math">\sqrt{0{,}36 + 0{,}25} = 0{,}781</span> m del hombro y el alcance es 0,7 m: no se alcanza. El segundo está a 0,071 m, dentro del hueco de 0,1 m: tampoco.</p></details><details><summary>Con <span class="math">q_2</span> = 30°, ¿cuánto vale <span class="math">\det J</span> y qué significa?</summary><p><span class="math">l_1 l_2 \sin q_2 = 0{,}12 \cdot 0{,}5 = 0{,}06</span> m², la mitad de la máxima (0,12 m² a 90°). El brazo se mueve, pero con una elipse más alargada que en la postura cómoda.</p></details><details><summary>¿Por qué la ley de cosenos da dos soluciones y no una?</summary><p>Porque da <span class="math">\cos q_2</span>, y hay dos ángulos con el mismo coseno, <span class="math">+q_2</span> y <span class="math">-q_2</span>: el codo abajo y el codo arriba, simétricos respecto de la línea del hombro al objetivo.</p></details><details><summary>¿Qué hace el término <span class="math">\lambda^2 I</span> en <span class="math">\Delta q = J^\top(JJ^\top + \lambda^2 I)^{-1}e</span> y qué se paga?</summary><p>Evita que <span class="math">JJ^\top</span> sea singular: reemplaza <span class="math">1/\sigma_i</span> por <span class="math">\sigma_i/(\sigma_i^2 + \lambda^2)</span>, que nunca crece sin límite. Se paga exactitud: cerca de una singularidad la punta no alcanza todo el error pedido y el seguimiento es más lento.</p></details><details><summary>Un brazo de 7 articulaciones debe colocar y orientar su mano en el espacio (6 números). ¿Cuántos grados de libertad sobran y para qué sirven?</summary><p><span class="math">7 - 6 = 1</span>. Sirve para moverse en el espacio nulo de <span class="math">J</span> sin mover la mano: esquivar un obstáculo con el codo, alejarse de un límite articular o de una singularidad.</p></details><details><summary>¿Por qué el determinante del brazo de dos eslabones no depende de <span class="math">q_1</span>?</summary><p>Porque girar el hombro rota el brazo entero alrededor de la base y no cambia la forma en que sus partes se mueven unas respecto de otras; solo gira la elipse de manipulabilidad.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué son las singularidades de muñeca y de hombro en un brazo de 6 ejes y en qué se diferencian de la del brazo plano?<small>Pista: busca «wrist singularity shoulder singularity 6-DOF robot arm».</small></li><li>¿Qué es el algoritmo de Levenberg-Marquardt y en qué se parece a los mínimos cuadrados amortiguados que usa la cinemática inversa?</li><li>¿Cómo se respetan los límites articulares en la cinemática inversa numérica, por ejemplo con optimización cuadrática?<small>Pista: busca «inverse kinematics joint limits quadratic programming».</small></li><li>¿Cómo funciona FABRIK paso a paso (el recorrido hacia atrás y hacia adelante) y por qué no necesita un jacobiano?<small>Pista: busca «FABRIK forward and backward reaching inverse kinematics».</small></li><li>¿Qué es el jacobiano geométrico y en qué se diferencia del analítico cuando la tarea incluye la orientación en tres dimensiones?<small>Pista: busca «geometric Jacobian vs analytical Jacobian».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="http://hades.mech.northwestern.edu/index.php/Modern_Robotics" target="_blank" rel="noopener">Lynch y Park, <i>Modern Robotics</i>, cap. 6 «Inverse Kinematics» <small>el libro gratis (PDF y videos) con la cinemática inversa numérica y el jacobiano, en inglés</small></a><a class="vid" href="https://www.math.ucsd.edu/~sbuss/ResearchWeb/ikmethods/iksurvey.pdf" target="_blank" rel="noopener">Buss, «Introduction to Inverse Kinematics with Jacobian Transpose, Pseudoinverse and Damped Least Squares methods» <small>la comparación de los tres métodos con ejemplos, en inglés</small></a><a class="vid" href="https://link.springer.com/book/10.1007/978-3-319-32552-1" target="_blank" rel="noopener">Siciliano y Khatib (eds.), <i>Springer Handbook of Robotics</i> <small>el capítulo de cinemática de la referencia del área, en inglés</small></a><a class="vid" href="https://github.com/petercorke/robotics-toolbox-python" target="_blank" rel="noopener">Robotics Toolbox for Python <small>la caja de herramientas de Peter Corke, autor de <i>Robotics, Vision and Control</i>, con cinemática inversa en Python, en inglés</small></a><a class="vid" href="https://moveit.picknik.ai/main/doc/examples/kinematics_configuration/kinematics_configuration_tutorial.html" target="_blank" rel="noopener">Documentación de MoveIt 2: cinemática <small>cómo se elige el solucionador de IK en un robot real, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="04-lab-2"]');
+  function $(id){return raiz.querySelector('#r42-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /*CORE*/
+  /* ====== Del núcleo común del curso (brazo de 2 eslabones, ángulos relativos) ====== */
+  var l1=0.4,l2=0.3;
+  function jac2(q1,q2){
+    var s1=Math.sin(q1),c1=Math.cos(q1),s12=Math.sin(q1+q2),c12=Math.cos(q1+q2);
+    return [[-l1*s1-l2*s12,-l2*s12],[l1*c1+l2*c12,l2*c12]];
+  }
+  // valores singulares y eje mayor de la elipse (del autovalor de J J^T)
+  function svd2(J){
+    var a=J[0][0]*J[0][0]+J[0][1]*J[0][1],b=J[0][0]*J[1][0]+J[0][1]*J[1][1],d=J[1][0]*J[1][0]+J[1][1]*J[1][1];
+    var m=(a+d)/2,r=Math.sqrt(((a-d)/2)*((a-d)/2)+b*b);
+    return {s1:Math.sqrt(Math.max(0,m+r)),s2:Math.sqrt(Math.max(0,m-r)),ang:0.5*Math.atan2(2*b,a-d)};
+  }
+  function inversa2(x,y,arriba){
+    var c2=(x*x+y*y-l1*l1-l2*l2)/(2*l1*l2);
+    if(c2<-1||c2>1)return null;
+    var q2=(arriba?-1:1)*Math.acos(c2),q1=Math.atan2(y,x)-Math.atan2(l2*Math.sin(q2),l1+l2*Math.cos(q2));
+    return [q1,q2];
+  }
+  /*FIN CORE*/
+
+  var cv=$('c'),cx=cv.getContext('2d'),gv=$('g'),gx=gv.getContext('2d');
+  var OX=280,OY=240,ESC=340,D=Math.PI/180;
+  var q1=30*D,q2=60*D,arr=false,mapaImg=null,mapaTema='';
+  function px(x,y){return [OX+x*ESC,OY-y*ESC];}
+  function color(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#2a4fd6';}
+  function rgb(c){var m=/^#?([0-9a-f]{6})$/i.exec(c);if(m){var n=parseInt(m[1],16);return [n>>16,(n>>8)&255,n&255];}m=/rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(c);return m?[+m[1],+m[2],+m[3]]:[42,111,219];}
+  // mapa de w = l1 l2 |sen q2| sobre el anillo: se calcula una vez por tema, en una rejilla de 140 x 120
+  function construirMapa(){
+    var acc=rgb(color('--accent')),card=rgb(color('--card')),W=140,H=120,off=document.createElement('canvas');
+    off.width=W;off.height=H;var o=off.getContext('2d'),im=o.createImageData(W,H),wmax=l1*l2;
+    for(var j=0;j<H;j++)for(var i=0;i<W;i++){
+      var x=((i+0.5)/W*cv.width-OX)/ESC,y=-((j+0.5)/H*cv.height-OY)/ESC,r2=x*x+y*y,c2=(r2-l1*l1-l2*l2)/(2*l1*l2),k=(j*W+i)*4;
+      if(Math.abs(c2)>1){im.data[k+3]=0;continue;}
+      var w=l1*l2*Math.sqrt(1-c2*c2)/wmax,t=0.15+0.5*w;
+      im.data[k]=card[0]+(acc[0]-card[0])*t;im.data[k+1]=card[1]+(acc[1]-card[1])*t;im.data[k+2]=card[2]+(acc[2]-card[2])*t;im.data[k+3]=255;
+    }
+    o.putImageData(im,0,0);mapaImg=off;mapaTema=color('--accent')+color('--card');
+  }
+  function elipse(c,x,y,a,b,ang,col,ancho){
+    c.strokeStyle=col;c.lineWidth=ancho;c.beginPath();
+    for(var i=0;i<=64;i++){var t=i/64*2*Math.PI,ex=a*Math.cos(t),ey=b*Math.sin(t),X=ex*Math.cos(ang)-ey*Math.sin(ang),Y=ex*Math.sin(ang)+ey*Math.cos(ang);
+      var P=px(x+X,y+Y);if(i)c.lineTo(P[0],P[1]);else c.moveTo(P[0],P[1]);}
+    c.stroke();
+  }
+  function dibujar(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),acc=color('--accent'),warm=color('--warm'),card=color('--card'),good=color('--good');
+    cx.fillStyle=card;cx.fillRect(0,0,cv.width,cv.height);
+    if($('mapa').checked){if(!mapaImg||mapaTema!==acc+card)construirMapa();cx.imageSmoothingEnabled=true;cx.drawImage(mapaImg,0,0,cv.width,cv.height);}
+    cx.strokeStyle=muted;cx.setLineDash([5,5]);cx.lineWidth=1.2;
+    cx.beginPath();cx.arc(OX,OY,0.7*ESC,0,2*Math.PI);cx.stroke();cx.beginPath();cx.arc(OX,OY,0.1*ESC,0,2*Math.PI);cx.stroke();cx.setLineDash([]);
+    var a1=q1,a12=q1+q2,P=[[0,0],[l1*Math.cos(a1),l1*Math.sin(a1)],[l1*Math.cos(a1)+l2*Math.cos(a12),l1*Math.sin(a1)+l2*Math.sin(a12)]];
+    var J=jac2(q1,q2),S=svd2(J),tip=P[2];
+    elipse(cx,tip[0],tip[1],S.s1,S.s2,S.ang,warm,3);
+    if($('fza').checked&&S.s2>1e-4){elipse(cx,tip[0],tip[1],Math.min(0.9,0.1/S.s1),Math.min(0.9,0.1/S.s2),S.ang,good,2);}
+    cx.lineCap='round';cx.lineJoin='round';cx.strokeStyle=acc;cx.lineWidth=9;cx.beginPath();
+    for(var j=0;j<3;j++){var s=px(P[j][0],P[j][1]);if(j)cx.lineTo(s[0],s[1]);else cx.moveTo(s[0],s[1]);}cx.stroke();
+    cx.fillStyle=card;cx.strokeStyle=ink;cx.lineWidth=1.5;
+    for(var j2=0;j2<3;j2++){var s2=px(P[j2][0],P[j2][1]);cx.beginPath();cx.arc(s2[0],s2[1],j2===2?4:5,0,2*Math.PI);cx.fill();cx.stroke();}
+    // gráfica σ1, σ2, w contra q2 (con q1 fijo no importa: no dependen de q1)
+    gx.fillStyle=card;gx.fillRect(0,0,gv.width,gv.height);
+    var W=gv.width,H=gv.height,m=34,top=12;
+    function gX(g){return m+((g+180)/360)*(W-m-8);}
+    function gY(v){return H-m-(v/0.8)*(H-m-top);}
+    gx.strokeStyle=line;gx.lineWidth=1;gx.beginPath();gx.moveTo(m,top);gx.lineTo(m,H-m);gx.lineTo(W-6,H-m);gx.stroke();
+    gx.fillStyle=muted;gx.font='10px sans-serif';
+    [0,0.2,0.4,0.6,0.8].forEach(function(v){gx.fillText(nf(v,1),2,gY(v)+3);});
+    [-180,-90,0,90,180].forEach(function(g){gx.fillText(g+'°',gX(g)-8,H-m+14);gx.beginPath();gx.moveTo(gX(g),H-m);gx.lineTo(gX(g),H-m+3);gx.stroke();});
+    gx.fillText('q₂',W-20,H-m+26);
+    var series=[['s1',acc,'σ₁'],['s2',warm,'σ₂'],['w',ink,'w = σ₁σ₂']];
+    series.forEach(function(se,idx){
+      gx.strokeStyle=se[1];gx.lineWidth=2;gx.beginPath();
+      for(var g=-180;g<=180;g+=3){var Jg=jac2(0,g*D),Sg=svd2(Jg),v=se[0]==='s1'?Sg.s1:se[0]==='s2'?Sg.s2:Sg.s1*Sg.s2;var X=gX(g),Y=gY(v);if(g===-180)gx.moveTo(X,Y);else gx.lineTo(X,Y);}
+      gx.stroke();gx.fillStyle=se[1];gx.fillText(se[2],m+8+idx*70,top+8);
+    });
+    var gq=((q2/D+540)%360)-180;
+    gx.strokeStyle=muted;gx.setLineDash([3,3]);gx.beginPath();gx.moveTo(gX(gq),top);gx.lineTo(gX(gq),H-m);gx.stroke();gx.setLineDash([]);
+    lectura(S,J);
+  }
+  function lectura(S,J){
+    var det=J[0][0]*J[1][1]-J[0][1]*J[1][0],w=S.s1*S.s2,cond=S.s2>1e-9?S.s1/S.s2:Infinity;
+    var t='q₁ = '+nf(q1/D,0)+'°, q₂ = '+nf(q2/D,0)+'°. σ₁ = '+nf(S.s1,3)+' m/s por rad/s, σ₂ = '+nf(S.s2,3)+'. Manipulabilidad w = '+nf(w,4)+' (l₁l₂ sen q₂ = '+nf(l1*l2*Math.sin(q2),4)+', det J = '+nf(det,4)+'). ';
+    t+='Número de condición '+(isFinite(cond)?nf(cond,1):'infinito')+'. ';
+    if(S.s2<0.01)t+='<b class="warn">Singularidad: la elipse se aplastó en una raya y la punta no puede moverse en la dirección corta (a lo largo del brazo) con ninguna velocidad articular.</b>';
+    else if(cond>8)t+='<b class="warn">Cerca de una singularidad: la elipse es muy alargada.</b>';
+    else if(cond<2.6)t+='<b class="ok">Postura casi isótropa: la punta se mueve parecido en todas las direcciones.</b>';
+    $('out').innerHTML='<span>'+t+'</span>';
+  }
+  function sync(){$('q1').value=Math.round(q1/D);$('q2').value=Math.round(q2/D);$('q1-o').textContent=Math.round(q1/D);$('q2-o').textContent=Math.round(q2/D);dibujar();}
+  $('q1').addEventListener('input',function(){q1=+$('q1').value*D;$('q1-o').textContent=$('q1').value;dibujar();});
+  $('q2').addEventListener('input',function(){q2=+$('q2').value*D;$('q2-o').textContent=$('q2').value;dibujar();});
+  function aMetros(ev){var r=cv.getBoundingClientRect(),sx=cv.width/r.width;return [((ev.clientX-r.left)*sx-OX)/ESC,-((ev.clientY-r.top)*sx-OY)/ESC];}
+  function mover(ev){
+    var m=aMetros(ev),r=Math.hypot(m[0],m[1]);
+    if(r>0.7){m=[m[0]*0.7/r,m[1]*0.7/r];}
+    if(r<0.1){return;}
+    var s=inversa2(m[0],m[1],$('cod').value==='arriba');
+    if(s){q1=s[0];q2=s[1];sync();}
+  }
+  cv.addEventListener('pointerdown',function(ev){arr=true;try{cv.setPointerCapture(ev.pointerId);}catch(e){}mover(ev);});
+  cv.addEventListener('pointermove',function(ev){if(arr)mover(ev);});
+  cv.addEventListener('pointerup',function(){arr=false;});
+  cv.addEventListener('pointercancel',function(){arr=false;});
+  $('b1').addEventListener('click',function(){q2=90*D;sync();});
+  $('b2').addEventListener('click',function(){q2=0;sync();});
+  $('b3').addEventListener('click',function(){q2=180*D;sync();});
+  ['mapa','fza'].forEach(function(id){$(id).addEventListener('change',dibujar);});
+  dibujar();
+  if(window.MutationObserver)new MutationObserver(dibujar).observe(document.documentElement,{attributes:true});
+  if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="04-lab-1"]');
+  function $(id){return raiz.querySelector('#r41-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /*CORE*/
+  /* ====== Del núcleo común del curso (brazo planar, convenciones: ángulos relativos, antihorarios) ====== */
+  var L=[0.4,0.3,0.1];
+  function jac(q){ // jacobiano 2 x n de la posición de la punta
+    var n=q.length,a=[],s=0,i,j;
+    for(i=0;i<n;i++){s+=q[i];a.push(s);}
+    var J=[[],[]];
+    for(j=0;j<n;j++){var jx=0,jy=0;for(i=j;i<n;i++){jx-=L[i]*Math.sin(a[i]);jy+=L[i]*Math.cos(a[i]);}J[0][j]=jx;J[1][j]=jy;}
+    return J;
+  }
+  function punta(q){var n=q.length,s=0,x=0,y=0;for(var i=0;i<n;i++){s+=q[i];x+=L[i]*Math.cos(s);y+=L[i]*Math.sin(s);}return [x,y];}
+  function articulaciones(q){var s=0,x=0,y=0,p=[[0,0]];for(var i=0;i<q.length;i++){s+=q[i];x+=L[i]*Math.cos(s);y+=L[i]*Math.sin(s);p.push([x,y]);}return p;}
+  // (J J^T + lam² I)^-1, 2x2, con un piso para que la pseudoinversa no divida por cero
+  function invJJt(J,lam){
+    var n=J[0].length,a=0,b=0,d=0,j;
+    for(j=0;j<n;j++){a+=J[0][j]*J[0][j];b+=J[0][j]*J[1][j];d+=J[1][j]*J[1][j];}
+    var l2=Math.max(lam,1e-3);l2*=l2;a+=l2;d+=l2;
+    var det=a*d-b*b;
+    return [[d/det,-b/det],[-b/det,a/det]];
+  }
+  // paso de pseudoinversa (lam = 0) o amortiguado: dq = J^T (J J^T + lam² I)^-1 e
+  function dls(J,e,lam){
+    var A=invJJt(J,lam),y0=A[0][0]*e[0]+A[0][1]*e[1],y1=A[1][0]*e[0]+A[1][1]*e[1],n=J[0].length,dq=[];
+    for(var j=0;j<n;j++)dq.push(J[0][j]*y0+J[1][j]*y1);
+    return dq;
+  }
+  // proyector al espacio nulo aplicado a un vector v: (I - J^+ J) v
+  function nulo(J,v,lam){
+    var n=J[0].length,Jv=[J[0].reduce(function(s,x,j){return s+x*v[j];},0),J[1].reduce(function(s,x,j){return s+x*v[j];},0)];
+    var c=dls(J,Jv,lam),r=[];
+    for(var j=0;j<n;j++)r.push(v[j]-c[j]);
+    return r;
+  }
+  function manip(q){var J=jac(q),a=0,b=0,d=0;for(var j=0;j<q.length;j++){a+=J[0][j]*J[0][j];b+=J[0][j]*J[1][j];d+=J[1][j]*J[1][j];}return Math.sqrt(Math.max(0,a*d-b*b));}
+  var VMAX=8, DT=0.02;
+  var QPREF=[1.0472,-1.0472,0];  // postura cómoda: 60°, -60°, 0°
+  // un cuadro de simulación: devuelve la velocidad articular pedida (antes de limitar) y avanza q
+  function paso(q,obj,k,lam,nulo_on){
+    var p=punta(q),e=[k*(obj[0]-p[0]),k*(obj[1]-p[1])],J=jac(q),dq=dls(J,e,lam);
+    if(nulo_on&&q.length===3){var v=[QPREF[0]-q[0],QPREF[1]-q[1],QPREF[2]-q[2]],nv=nulo(J,v,lam);for(var j=0;j<3;j++)dq[j]+=nv[j];}
+    var mx=0,j2;for(j2=0;j2<dq.length;j2++)mx=Math.max(mx,Math.abs(dq[j2]));
+    var f=mx>VMAX?VMAX/mx:1;
+    for(j2=0;j2<dq.length;j2++)q[j2]+=dq[j2]*f*DT;
+    return mx;
+  }
+  /*FIN CORE*/
+
+  var cv=$('c'),cx=cv.getContext('2d'),gv=$('g'),gx=gv.getContext('2d');
+  var OX=280,OY=240,ESC=340; // píxeles por metro; origen de la base
+  var q,obj,pedida,traza,corriendo=false,tiempo,hist,arrastra=false;
+  function px(x,y){return [OX+x*ESC,OY-y*ESC];}
+  function color(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#2a4fd6';}
+  function nEsl(){return +$('n').value;}
+  function reiniciar(){
+    var n=nEsl();
+    q=n===2?[1.2,-1.9]:[1.2,-1.4,-0.6];
+    traza=[];hist=[];tiempo=0;pedida=0;
+    corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');
+    dibujar();
+  }
+  function lamActual(){return $('met').value==='pinv'?0:+$('l').value;}
+  function dibujar(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),acc=color('--accent'),warm=color('--warm'),good=color('--good'),card=color('--card');
+    cx.clearRect(0,0,cv.width,cv.height);
+    cx.fillStyle=card;cx.fillRect(0,0,cv.width,cv.height);
+    // espacio de trabajo
+    var n=nEsl(),alc=n===2?0.7:0.8;
+    cx.strokeStyle=muted;cx.setLineDash([5,5]);cx.lineWidth=1.2;
+    cx.beginPath();cx.arc(OX,OY,alc*ESC,0,2*Math.PI);cx.stroke();
+    if(n===2){cx.beginPath();cx.arc(OX,OY,0.1*ESC,0,2*Math.PI);cx.stroke();}
+    cx.setLineDash([]);
+    cx.fillStyle=muted;cx.font='11px sans-serif';cx.fillText('alcance '+nf(alc,1)+' m',OX+alc*ESC*0.72,OY-alc*ESC*0.72-6);
+    // rastro
+    if(traza.length>1){cx.strokeStyle=warm;cx.lineWidth=2;cx.beginPath();for(var i=0;i<traza.length;i++){var t=px(traza[i][0],traza[i][1]);if(i)cx.lineTo(t[0],t[1]);else cx.moveTo(t[0],t[1]);}cx.stroke();}
+    // objetivo
+    var o=px(obj[0],obj[1]);
+    cx.strokeStyle=good;cx.lineWidth=3;cx.beginPath();cx.moveTo(o[0]-9,o[1]-9);cx.lineTo(o[0]+9,o[1]+9);cx.moveTo(o[0]+9,o[1]-9);cx.lineTo(o[0]-9,o[1]+9);cx.stroke();
+    // brazo
+    var P=articulaciones(q);
+    cx.lineCap='round';cx.lineJoin='round';
+    cx.strokeStyle=acc;cx.lineWidth=9;cx.beginPath();for(var j=0;j<P.length;j++){var s=px(P[j][0],P[j][1]);if(j)cx.lineTo(s[0],s[1]);else cx.moveTo(s[0],s[1]);}cx.stroke();
+    cx.fillStyle=card;
+    for(var j2=0;j2<P.length;j2++){var s2=px(P[j2][0],P[j2][1]);cx.beginPath();cx.arc(s2[0],s2[1],j2===P.length-1?4:5,0,2*Math.PI);cx.fill();cx.strokeStyle=ink;cx.lineWidth=1.5;cx.stroke();}
+    // gráfica de velocidad pedida
+    gx.clearRect(0,0,gv.width,gv.height);gx.fillStyle=card;gx.fillRect(0,0,gv.width,gv.height);
+    var W=gv.width,H=gv.height,m=34,top=14,vmaxG=120;
+    function gy(v){return H-m-(Math.sqrt(Math.min(v,vmaxG))/Math.sqrt(vmaxG))*(H-m-top);}
+    gx.strokeStyle=line;gx.lineWidth=1;gx.beginPath();gx.moveTo(m,top);gx.lineTo(m,H-m);gx.lineTo(W-6,H-m);gx.stroke();
+    gx.fillStyle=muted;gx.font='10px sans-serif';
+    [0,8,30,120].forEach(function(v){gx.fillText(v,4,gy(v)+3);gx.strokeStyle=line;gx.beginPath();gx.moveTo(m,gy(v));gx.lineTo(W-6,gy(v));gx.stroke();});
+    gx.strokeStyle=good;gx.setLineDash([4,4]);gx.beginPath();gx.moveTo(m,gy(VMAX));gx.lineTo(W-6,gy(VMAX));gx.stroke();gx.setLineDash([]);
+    gx.fillText('tiempo (s)',W-62,H-m+22);
+    if(hist.length>1){
+      var t1=Math.max(hist[hist.length-1][0],4);gx.strokeStyle=warm;gx.lineWidth=2;gx.beginPath();
+      for(var h=0;h<hist.length;h++){var xx=m+(hist[h][0]/t1)*(W-m-8),yy=gy(hist[h][1]);if(h)gx.lineTo(xx,yy);else gx.moveTo(xx,yy);}
+      gx.stroke();gx.fillStyle=muted;gx.fillText(nf(t1,0)+' s',W-m-4,H-m+12);
+    }
+    lectura();
+  }
+  function lectura(){
+    var p=punta(q),err=Math.hypot(obj[0]-p[0],obj[1]-p[1]),w=manip(q),n=nEsl(),alc=n===2?0.7:0.8,fuera=Math.hypot(obj[0],obj[1])>alc+1e-9;
+    var t='Punta en ('+nf(p[0],3)+'; '+nf(p[1],3)+') m, objetivo en ('+nf(obj[0],3)+'; '+nf(obj[1],3)+') m: error de '+nf(err*100,1)+' cm. ';
+    t+='Ángulos: '+q.map(function(a){return nf(a*180/Math.PI,1)+'°';}).join(', ')+'. ';
+    t+='Manipulabilidad '+nf(w,4)+(n===2?' (l₁l₂ sen q₂ = '+nf(0.12*Math.abs(Math.sin(q[1])),4)+')':'')+'. ';
+    t+='Velocidad articular pedida '+nf(pedida,1)+' rad/s'+(pedida>VMAX?' <b class="warn">(el motor solo da '+VMAX+': se recorta)</b>':'')+'. ';
+    if(fuera)t+='<b class="warn">El objetivo está fuera del espacio de trabajo: el método intenta llegar y se acerca a una singularidad.</b>';
+    else if(err<0.001)t+='<b class="ok">Llegó.</b>';
+    $('out').innerHTML='<span>'+t+'</span>';
+  }
+  function bucle(){
+    if(!corriendo)return;
+    var n=nEsl(),k=+$('k').value,lam=lamActual(),nul=$('nul').checked;
+    for(var s=0;s<2;s++){pedida=paso(q,obj,k,lam,nul);tiempo+=DT;hist.push([tiempo,pedida]);}
+    var p=punta(q);traza.push(p);if(traza.length>400)traza.shift();if(hist.length>600)hist.shift();
+    dibujar();
+    if(Math.hypot(obj[0]-p[0],obj[1]-p[1])<0.0005&&!arrastra){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');return;}
+    requestAnimationFrame(bucle);
+  }
+  function arrancar(){if(!corriendo){corriendo=true;$('play').textContent='Pausa';$('play').setAttribute('aria-pressed','true');requestAnimationFrame(bucle);}}
+  function fijar(x,y){obj=[x,y];hist=[];tiempo=0;traza=[];dibujar();}
+  function aMetros(ev){var r=cv.getBoundingClientRect(),sx=cv.width/r.width;return [((ev.clientX-r.left)*sx-OX)/ESC,-((ev.clientY-r.top)*sx-OY)/ESC];}
+  cv.addEventListener('pointerdown',function(ev){arrastra=true;try{cv.setPointerCapture(ev.pointerId);}catch(e){}var m=aMetros(ev);fijar(m[0],m[1]);arrancar();});
+  cv.addEventListener('pointermove',function(ev){if(!arrastra)return;var m=aMetros(ev);obj=[m[0],m[1]];});
+  cv.addEventListener('pointerup',function(){arrastra=false;});
+  cv.addEventListener('pointercancel',function(){arrastra=false;});
+  $('play').addEventListener('click',function(){if(corriendo){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');}else arrancar();});
+  $('reset').addEventListener('click',function(){reiniciar();});
+  $('b1').addEventListener('click',function(){fijar(0.5,0.3);arrancar();});
+  $('b2').addEventListener('click',function(){fijar(0.69,0);arrancar();});
+  $('b3').addEventListener('click',function(){fijar(0.8,0.2);arrancar();});
+  $('k').addEventListener('input',function(){$('k-o').textContent=$('k').value;});
+  $('l').addEventListener('input',function(){$('l-o').textContent=nf(+$('l').value,3).replace(/0$/,'');});
+  $('n').addEventListener('change',function(){reiniciar();});
+  $('met').addEventListener('change',function(){dibujar();});
+  obj=[0.5,0.3];
+  reiniciar();
+  if(window.MutationObserver)new MutationObserver(dibujar).observe(document.documentElement,{attributes:true});
+  if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+})();
+</script>
+</body>
+</html>

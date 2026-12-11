@@ -4,7 +4,7 @@ Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cin
 
 **Ver en línea:** https://aaramirez.github.io/robotica/
 
-Este repositorio solo tiene el sitio generado. El curso está en preparación: la tabla de contenido ya está publicada para revisión.
+Este repositorio solo tiene el sitio generado. Curso completo: 12 capítulos con laboratorios interactivos, diagramas y prácticas. Una aspiradora robot simulada recorre una casa de 8 × 6 m en el navegador: rebota al azar, gana odometría y un lidar, sigue la pared con un PID, se localiza con filtros de Kalman y de partículas, mapea la casa con SLAM, planea con A* y RRT, la cubre en bustrofedón y termina descrita como nodos de ROS 2; un brazo planar muestra la cinemática directa e inversa. Las prácticas usan Python con numpy y matplotlib en tu computador, sin Docker y sin cuentas, y la de ROS 2 se instala con RoboStack o apt.
 
 | # | Capítulo |
 |---|---|

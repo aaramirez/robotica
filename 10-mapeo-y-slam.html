@@ -1,0 +1,1691 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mapeo y SLAM · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="mapeo-y-slam">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 10 DE 12</span><h1>Mapeo y SLAM</h1><p class="lede">Hasta aquí la aspiradora sabía dónde estaba dentro de un mapa que alguien le entregó. Este capítulo le quita esa muleta: le enseña a dibujar el mapa de la casa con su lidar, a medir cuánto se tuerce ese dibujo cuando la odometría falla y a repararlo con la idea más importante del SLAM: reconocer un lugar ya visitado. Recorre la rejilla de ocupación con su actualización en log-odds (deducida), los mapas de características y topológicos, el SLAM con filtro de Kalman extendido (EKF-SLAM, *Extended Kalman Filter*) y su costo cuadrático, el alineamiento de lecturas con ICP (*iterative closest point*, deducido con la descomposición en valores singulares, SVD) y el grafo de poses con mínimos cuadrados, y termina con la vuelta completa de la casa, el cierre de lazo y el mapa que queda recto.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p><i>Lo que este capítulo le agrega a la aspiradora:</i> hasta el <a href="09-filtro-de-particulas.html">capítulo 9</a> el mapa de la casa era un dato; ahora lo dibuja ella misma con su lidar y aprende a corregirlo cuando la odometría se equivoca.</p></div></section>
+<section><h2>Mapas de rejilla de ocupación y la actualización en log-odds</h2><div class="analogia"><b>Imagínalo así</b><p>Entras a una casa a oscuras con una linterna que solo ilumina en línea recta. Cada vez que el haz atraviesa un tramo sin tocar nada, anotas con lápiz en una cuadrícula «aquí parece libre»; cada vez que el haz choca contra algo, anotas «aquí parece haber algo». Si por una celda pasaron diez haces y solo uno chocó, la dejas como libre. Al final tienes una hoja con tres cosas: libre, ocupado y sin explorar (la hoja en blanco). Esa hoja es una rejilla de ocupación.</p></div><div class="prose"><p>Una <b>rejilla de ocupación</b> (<i>occupancy grid</i>) divide el piso en celdas iguales y guarda, para cada una, la probabilidad de que esté ocupada. Hans Moravec y Alberto Elfes la propusieron en 1985 para mapear con sonar. La casa del curso, de 8 × 6 m, con celdas de 10 cm son <span class="math">80 \times 60 = 4.800</span> celdas (5.084 en los laboratorios, que agregan un anillo de una celda de margen para que la pared exterior no caiga justo en el borde de la rejilla). Cada celda se trata como una variable aleatoria independiente <span class="math">m_i \in \{\text{libre}, \text{ocupada}\}</span>: es una simplificación (los obstáculos reales ocupan varias celdas vecinas a la vez), pero hace el cálculo trivial y funciona muy bien.</p><p><b>El modelo inverso del sensor.</b> El lidar da una distancia <span class="math">d</span> por rayo. De ella se deduce un hecho sobre las celdas que el rayo cruzó (<i>inverse sensor model</i>): las anteriores al impacto están libres, la del impacto está ocupada y las de más allá son un misterio (el rayo no pasó). Si la lectura es la máxima (6,0 m, nada a la vista), el rayo declara libre todo su recorrido y no marca ninguna celda como ocupada. El modelo de haz del <a href="06-sensores-y-actuadores.html">capítulo 6</a> iba en sentido contrario (dado el mapa, ¿qué lectura es probable?); aquí se invierte: dada la lectura, ¿qué creer de cada celda?</p><p>El curso usa un modelo muy simple: una celda atravesada por el rayo recibe <span class="math">p(\text{ocupada}\mid z) = 0{,}4</span> y la del impacto, <span class="math">p(\text{ocupada}\mid z) = 0{,}7</span>. Para combinar muchas lecturas sin multiplicar probabilidades que se aplastan contra 0 y 1, se trabaja con <b>log-odds</b> (<i>log-odds</i>, logaritmo de las posibilidades a favor):</p><div class="math-display">l = \ln\frac{p}{1-p}, \qquad p = \frac{1}{1 + e^{-l}}</div><p><b>Deducción de la actualización.</b> Sea <span class="math">m</span> la ocupación de una celda y <span class="math">z_{1:t}</span> las lecturas hasta <span class="math">t</span>. Por el teorema de Bayes, suponiendo que las lecturas son independientes dados el estado de la celda,</p><div class="math-display">p(m \mid z_{1:t}) = \frac{p(z_t \mid m)\, p(m \mid z_{1:t-1})}{p(z_t \mid z_{1:t-1})}, \qquad p(\neg m \mid z_{1:t}) = \frac{p(z_t \mid \neg m)\, p(\neg m \mid z_{1:t-1})}{p(z_t \mid z_{1:t-1})}</div><p>Al dividir una por otra desaparece el denominador, que es común:</p><div class="math-display">\frac{p(m \mid z_{1:t})}{p(\neg m \mid z_{1:t})} = \frac{p(z_t \mid m)}{p(z_t \mid \neg m)} \cdot \frac{p(m \mid z_{1:t-1})}{p(\neg m \mid z_{1:t-1})}</div><p>El factor de verosimilitud se escribe con el modelo inverso, aplicando Bayes otra vez a <span class="math">p(m \mid z_t)</span> y a su complemento, y el cociente de los dos priors a favor de <span class="math">m</span> queda como <span class="math">\frac{p(m)}{1-p(m)}</span> de signo cambiado:</p><div class="math-display">\frac{p(z_t \mid m)}{p(z_t \mid \neg m)} = \frac{p(m \mid z_t)}{1 - p(m \mid z_t)} \cdot \frac{1 - p(m)}{p(m)}</div><p>Al tomar logaritmos, el producto se vuelve una suma:</p><div class="math-display">\boxed{\,l_t = l_{t-1} + \ln\frac{p(m \mid z_t)}{1 - p(m \mid z_t)} - l_0\,}</div><p>con <span class="math">l_0 = \ln\frac{p(m)}{1-p(m)}</span> el log-odds a priori. Con prior de 0,5, <span class="math">l_0 = 0</span> y la actualización es una <b>suma</b>: cada lectura aporta un incremento fijo. Con los valores del curso, <span class="math">\ln(0{,}7/0{,}3) = +0{,}85</span> para un impacto y <span class="math">\ln(0{,}4/0{,}6) = -0{,}41</span> para un rayo que pasa. Una celda con un impacto y dos pases queda en <span class="math">0{,}85 - 0{,}82 = +0{,}03</span>: apenas ocupada. En general, una celda termina ocupada (<span class="math">l &gt; 0</span>) cuando <span class="math">0{,}85\,h &gt; 0{,}41\,f</span>, es decir, cuando los impactos <span class="math">h</span> superan la mitad de los pases <span class="math">f</span> (aproximadamente <span class="math">h &gt; 0{,}48 f</span>).</p></div><figure class="fig fig-esquema" id="10-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:760px" role="img" aria-label="Actualización de una rejilla de ocupación con el lidar. Un rayo sale del robot, atraviesa cuatro celdas libres, cada una con incremento de log-odds de menos 0,41, y termina en una celda ocupada con incremento de más 0,85; las celdas más allá del impacto no se tocan. A la derecha, el ejemplo de una celda que recibe tres impactos y una lectura libre: log-odds 2,14 y probabilidad 0,89; con límites de más y menos 5 la probabilidad queda entre 0,007 y 0,993." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f10diagrama1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f10diagrama1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f10diagrama1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f10diagrama1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL MODELO INVERSO DEL SENSOR: UN RAYO ACTUALIZA LAS CELDAS QUE CRUZA</text>
+<circle cx="62" cy="174" r="20" style="fill:var(--accent);stroke:none"/>
+<text x="62" y="214" class="t t-xs t-m" text-anchor="middle">lidar</text>
+<rect x="100" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="156" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="212" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="268" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="324" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="380" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="436" y="90" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="100" y="146" width="56" height="56" style="fill:var(--good);fill-opacity:.22;stroke:var(--good);stroke-width:1.4"/>
+<rect x="156" y="146" width="56" height="56" style="fill:var(--good);fill-opacity:.22;stroke:var(--good);stroke-width:1.4"/>
+<rect x="212" y="146" width="56" height="56" style="fill:var(--good);fill-opacity:.22;stroke:var(--good);stroke-width:1.4"/>
+<rect x="268" y="146" width="56" height="56" style="fill:var(--good);fill-opacity:.22;stroke:var(--good);stroke-width:1.4"/>
+<rect x="324" y="146" width="56" height="56" style="fill:var(--ink);fill-opacity:.85;stroke:var(--ink);stroke-width:1.4"/>
+<rect x="380" y="146" width="56" height="56" style="fill:var(--line);fill-opacity:.35;stroke:var(--line);stroke-width:1.2"/>
+<rect x="436" y="146" width="56" height="56" style="fill:var(--line);fill-opacity:.35;stroke:var(--line);stroke-width:1.2"/>
+<rect x="100" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="156" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="212" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="268" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="324" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="380" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<rect x="436" y="202" width="56" height="56" style="fill:var(--line);fill-opacity:.12;stroke:var(--line);stroke-width:1"/>
+<path d="M84 174L348 174" class="ln" style="stroke:var(--warm);stroke-width:2.6" marker-end="url(#f10diagrama1-w)"/>
+<text x="128" y="166" class="t t-s t-b k-warm" text-anchor="middle">−0,41</text>
+<text x="184" y="166" class="t t-s t-b k-warm" text-anchor="middle">−0,41</text>
+<text x="240" y="166" class="t t-s t-b k-warm" text-anchor="middle">−0,41</text>
+<text x="296" y="166" class="t t-s t-b k-warm" text-anchor="middle">−0,41</text>
+<text x="352" y="166" class="t t-s t-b" text-anchor="middle" style="fill:var(--card)">+0,85</text>
+<text x="352" y="188" class="t t-xs" text-anchor="middle" style="fill:var(--card)">impacto</text>
+<text x="436" y="178" class="t t-s t-m" text-anchor="middle">sin tocar</text>
+<text x="212" y="282" class="t t-s t-b k-warm" text-anchor="middle">celdas libres: el rayo pasó</text>
+<text x="352" y="282" class="t t-s t-b" text-anchor="middle">ocupada</text>
+<text x="436" y="282" class="t t-s t-m" text-anchor="middle">desconocida</text>
+<rect x="40" y="330" width="410" height="84" rx="8" class="caja"/>
+<text x="56" y="354" class="t t-s t-mono" text-anchor="start">p(ocupada | impacto) = 0,7  →  l = ln(0,7 / 0,3) = +0,85</text>
+<text x="56" y="376" class="t t-s t-mono" text-anchor="start">p(ocupada | el rayo pasó) = 0,4  →  l = ln(0,4 / 0,6) = −0,41</text>
+<text x="56" y="398" class="t t-s t-b t-mono" text-anchor="start">actualizar: l ← recorte(l + incremento, −5, +5)</text>
+<rect x="490" y="56" width="350" height="358" rx="8" class="caja"/>
+<text x="510" y="80" class="t t-xs t-b t-m" text-anchor="start">UNA CELDA, CUATRO LECTURAS</text>
+<path d="M676 98L676 292" class="ln" style="stroke:var(--line);stroke-width:1"/>
+<text x="510" y="116" class="t t-s" text-anchor="start">inicio (desconocida)</text>
+<rect x="676" y="103" width="1.5" height="18" rx="3" style="fill:var(--accent);fill-opacity:.55;stroke:var(--accent);stroke-width:1.2"/>
+<text x="682.0" y="116" class="t t-s t-mono" text-anchor="start">l = 0,00</text>
+<text x="510" y="152" class="t t-s" text-anchor="start">impacto</text>
+<rect x="676" y="139" width="28.9" height="18" rx="3" style="fill:var(--accent);fill-opacity:.55;stroke:var(--accent);stroke-width:1.2"/>
+<text x="710.9" y="152" class="t t-s t-mono" text-anchor="start">l = 0,85</text>
+<text x="510" y="188" class="t t-s" text-anchor="start">impacto</text>
+<rect x="676" y="175" width="57.8" height="18" rx="3" style="fill:var(--accent);fill-opacity:.55;stroke:var(--accent);stroke-width:1.2"/>
+<text x="739.8" y="188" class="t t-s t-mono" text-anchor="start">l = 1,70</text>
+<text x="510" y="224" class="t t-s" text-anchor="start">el rayo pasó</text>
+<rect x="676" y="211" width="43.9" height="18" rx="3" style="fill:var(--accent);fill-opacity:.55;stroke:var(--accent);stroke-width:1.2"/>
+<text x="725.86" y="224" class="t t-s t-mono" text-anchor="start">l = 1,29</text>
+<text x="510" y="260" class="t t-s" text-anchor="start">impacto</text>
+<rect x="676" y="247" width="72.8" height="18" rx="3" style="fill:var(--accent);fill-opacity:.55;stroke:var(--accent);stroke-width:1.2"/>
+<text x="754.76" y="260" class="t t-s t-mono" text-anchor="start">l = 2,14</text>
+<text x="510" y="300" class="t t-s t-mono" text-anchor="start">p = 1 / (1 + e^(−l))</text>
+<text x="510" y="316" class="t t-s t-mono" text-anchor="start">  = 1 / (1 + e^(−2,14)) = 0,89</text>
+<text x="510" y="334" class="t t-s t-m" text-anchor="start">Con el límite ±5 la probabilidad queda</text>
+<text x="510" y="352" class="t t-s t-m" text-anchor="start">entre 0,007 y 0,993: nunca se vuelve</text>
+<text x="510" y="370" class="t t-s t-m" text-anchor="start">tan segura que no pueda cambiar si el</text>
+<text x="510" y="388" class="t t-s t-m" text-anchor="start">mundo cambia (13 lecturas libres la voltean).</text>
+</svg></div><figcaption><b>El modelo inverso del sensor y la suma de log-odds.</b> Un rayo del lidar resta 0,41 a cada celda libre que cruza, suma 0,85 a la del impacto y no toca las de más allá. A la derecha, una celda con tres impactos y una lectura libre llega a <span class="math">l = 2{,}14</span> (<span class="math">p = 0{,}89</span>); con el límite ±5, la probabilidad queda entre 0,007 y 0,993.</figcaption></figure><div class="prose"><p><b>Recortar los log-odds.</b> Si la celda de una pared suma +0,85 en cada barrido, tras 100 barridos vale +85 y nunca más podrá cambiar de opinión: si la silla se mueve, la celda tardaría decenas de rayos libres en volverse libre. Por eso la suma se <b>recorta</b> a un intervalo, <span class="math">l \leftarrow \operatorname{clamp}(l + \Delta,\,-l_{max},\,l_{max})</span>; con <span class="math">l_{max} = 5</span>, la probabilidad queda entre 0,007 y 0,993 y bastan 13 lecturas libres seguidas para pasar de <span class="math">+5</span> a una celda libre. Es un compromiso entre confiar en lo acumulado y poder olvidar, y el laboratorio lo muestra con una celda concreta.</p></div><div class="lab" id="10-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Rejilla de ocupación: recorre la casa con el lidar y mira el mapa llenarse de libre, ocupado y desconocido</h3></div><p class="hint">La aspiradora recorre la vuelta completa de la casa, la ruta del <a href="08-filtro-de-kalman.html">capítulo 8</a> (sala, dormitorio, sala, cocina, sala: nunca pasa por la puerta entre el dormitorio y la cocina; 83,45 s, 418 barridos del lidar de 360 rayos a 5 Hz) con su pose conocida, y cada barrido actualiza la rejilla con el modelo inverso. El laboratorio arranca detenido a los 12 s de recorrido; pulsa «Iniciar» (o arrastra «Avance de la vuelta») y mira cómo el gris desconocido se vuelve blanco libre y negro ocupado. Con los valores de partida (0,70 y 0,40, σ = 2 cm, límite ±5, semilla 42) la vuelta termina con 84,1 % de las celdas conocidas, 575 ocupadas (todas a menos de 10 cm de una pared o un mueble reales) y 4 celdas de mueble marcadas libres. Cambia el ruido: con σ = 0 salen 467 ocupadas, con σ = 5 cm salen 694 y con σ = 10 cm, 811 ocupadas, solo 94,9 % a menos de 10 cm de un obstáculo real y 16 celdas de mueble marcadas libres: el ruido engorda las paredes y, si es grande, agujerea los muebles. Cambia el modelo: con 0,90 y 0,10 (incrementos simétricos ±2,2) quedan 459 ocupadas, y con 0,55 y 0,45, 431; cuanto más pesa un pase frente a un impacto, más impactos hacen falta para que la celda quede ocupada. Mira la celda naranja, una del borde de la silla: con el límite ±5 llega a +5 hacia el barrido 95 y la vuelta la deja en −3,44 (libre: la cara de la silla cae a mitad de esa celda y, ya saturada en +5, cada rayo que la cruza le resta 0,41 sin que los impactos de antes cuenten); con el límite en 10 termina en +1,56. Puedes ver los log-odds como colores, o solo las tres clases.</p><style>
+[id="10-lab-1"] .r10l1-par{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="10-lab-1"] .r10l1-par figure{margin:0;display:grid;gap:4px}
+[id="10-lab-1"] .r10l1-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="10-lab-1"] .r10l1-par canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card);image-rendering:pixelated}
+[id="10-lab-1"] .r10l1-chk{display:flex;align-items:center;gap:6px;font:500 .84rem var(--f-display);color:var(--muted)}
+[id="10-lab-1"] .r10l1-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="10-lab-1"] .r10l1-sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px;border:1px solid var(--line)}
+@media (max-width:700px){[id="10-lab-1"] .r10l1-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Probabilidad si la celda está ocupada <output id="r10l1-po-o">0,70</output><input id="r10l1-po" type="range" min="0.55" max="0.95" step="0.05" value="0.7" aria-label="Probabilidad de ocupada que el modelo inverso asigna a la celda del impacto"></label>
+  <label class="ctl">Probabilidad si la celda está libre <output id="r10l1-pl-o">0,40</output><input id="r10l1-pl" type="range" min="0.05" max="0.45" step="0.05" value="0.4" aria-label="Probabilidad de ocupada que el modelo inverso asigna a las celdas que el rayo atraviesa"></label>
+  <label class="ctl">Ruido del lidar σ (cm) <output id="r10l1-sg-o">2</output><input id="r10l1-sg" type="range" min="0" max="10" step="1" value="2" aria-label="Desviación del ruido de cada lectura del lidar, en centímetros"></label>
+  <label class="ctl">Límite de log-odds ± <output id="r10l1-li-o">5</output><input id="r10l1-li" type="range" min="1" max="10" step="1" value="5" aria-label="Límite en que se recortan los log-odds de cada celda"></label>
+  <label class="ctl">Avance de la vuelta (s) <output id="r10l1-k-o">0</output><input id="r10l1-k" type="range" min="0" max="1" step="1" value="0" aria-label="Instante de la vuelta en que se detiene la simulación, en segundos"></label>
+</div>
+<div class="opciones">
+  <label>Qué dibuja cada celda
+    <select id="r10l1-ver" aria-label="Qué dibuja cada celda del mapa">
+      <option value="prob" selected>Probabilidad de ocupada (de blanco a negro)</option>
+      <option value="lo">Log-odds (azul libre, rojo ocupado)</option>
+      <option value="cla">Tres clases: libre, ocupada, desconocida</option>
+    </select>
+  </label>
+  <label>Velocidad
+    <select id="r10l1-vel" aria-label="Velocidad de la simulación">
+      <option value="1">Tiempo real (× 1)</option>
+      <option value="5">× 5</option>
+      <option value="20" selected>× 20</option>
+      <option value="60">× 60</option>
+    </select>
+  </label>
+  <label class="r10l1-chk"><span><input type="checkbox" id="r10l1-ray" checked> Mostrar los rayos del último barrido</span></label>
+  <label class="r10l1-chk"><span><input type="checkbox" id="r10l1-ver2"> Superponer las paredes y muebles verdaderos</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r10l1-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r10l1-reset">Reiniciar</button>
+  <button type="button" id="r10l1-otra">Otra semilla</button>
+</div>
+<div class="r10l1-par">
+  <figure><canvas id="r10l1-c" width="656" height="496" role="img" aria-label="El mapa de rejilla de ocupación de la casa mientras la aspiradora recorre sala, dormitorio y cocina: celdas libres claras, ocupadas oscuras y desconocidas en gris"></canvas><figcaption>Mapa de 10 cm por celda: la aspiradora (círculo) con el último barrido de su lidar</figcaption></figure>
+  <figure>
+    <canvas id="r10l1-g" width="320" height="240" role="img" aria-label="Gráfica de los log-odds de una celda de la pared como función de los barridos que la miran, con las líneas del límite superior e inferior"></canvas>
+    <figcaption>Una celda del borde de la silla y otra del piso (clic en el mapa para elegir otra): su log-odds, barrido a barrido</figcaption>
+    <div class="r10l1-ley" id="r10l1-ley"></div>
+  </figure>
+</div>
+<div class="readout texto" id="r10l1-out" aria-live="polite"><span>Cargando…</span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Construye el mapa de la casa con el lidar: la rejilla de ocupación en log-odds</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno activado (<code>pip install numpy matplotlib</code>) y el <code>casa.py</code> del <a href="01-que-es-un-robot.html">capítulo 1</a> en la misma carpeta.</p><ol class="steps"><li><span>Guarda este script como <code>mapear.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""mapear.py: mapa de rejilla de ocupación en log-odds con el lidar de la aspiradora (poses conocidas).</span>
+<span class="ln"></span>
+<span class="ln">Recorre la vuelta sala -&gt; dormitorio -&gt; sala -&gt; cocina -&gt; sala con la pose verdadera y actualiza, en cada</span>
+<span class="ln">barrido (5 por segundo), las celdas de 10 cm que cruza cada rayo. Usa casa.py (capítulo 1).</span>
+<span class="ln">Uso:  python mapear.py   (escribe mapa.png)</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from casa import CASA, CELDA, ROBOT, lidar, mover, segmentos</span>
+<span class="ln"></span>
+<span class="ln">P_OCUPADA, P_LIBRE, LIMITE = 0.7, 0.4, 5.0          # modelo inverso del sensor y recorte de los log-odds</span>
+<span class="ln">L_OCUPADA = math.log(P_OCUPADA / (1 - P_OCUPADA))   # +0,85</span>
+<span class="ln">L_LIBRE = math.log(P_LIBRE / (1 - P_LIBRE))         # -0,41</span>
+<span class="ln">NX, NY, DT = 82, 62, 0.05      # 80 x 60 celdas de la casa más un anillo de margen para la pared de afuera</span>
+<span class="ln">RUTA = [(0.5, 0.3), (1.2, 0.7), (4.3, 0.7), (4.3, 1.3), (5.9, 1.3), (5.9, 1.7), (4.6, 1.7), (4.6, 4.3),</span>
+<span class="ln">        (6.4, 4.3), (6.4, 4.7), (4.6, 4.7), (4.0, 4.0), (1.0, 3.8), (0.5, 0.8), (0.5, 0.3)]   # la RUTA del capítulo 8: siempre por las puertas de la sala</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def angulo(a):</span>
+<span class="ln">    return math.atan2(math.sin(a), math.cos(a))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def comandos():</span>
+<span class="ln">    """(v, w) por ciclo de 0,05 s: gira en el sitio hacia el siguiente punto y avanza recto a 0,30 m/s."""</span>
+<span class="ln">    cmds, th = [], CASA["base"][2]</span>
+<span class="ln">    destinos = [(math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0)) for (x0, y0), (x1, y1) in zip(RUTA, RUTA[1:])]</span>
+<span class="ln">    destinos.append((CASA["base"][2], 0.0))</span>
+<span class="ln">    for objetivo, largo in destinos:</span>
+<span class="ln">        d = angulo(objetivo - th)</span>
+<span class="ln">        n = math.ceil(abs(d) / (ROBOT["w_max"] * DT))</span>
+<span class="ln">        cmds += [(0.0, d / (n * DT))] * n</span>
+<span class="ln">        th = objetivo</span>
+<span class="ln">        n = round(largo / (ROBOT["v_max"] * DT))</span>
+<span class="ln">        cmds += [(largo / (n * DT), 0.0)] * n if n else []</span>
+<span class="ln">    return cmds</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def actualizar(L, tocada, pose, barrido):</span>
+<span class="ln">    """Modelo inverso del sensor: libres las celdas que cruza el rayo, ocupada la del impacto."""</span>
+<span class="ln">    x, y, th = pose</span>
+<span class="ln">    for i, d in enumerate(barrido):</span>
+<span class="ln">        a = th + 2 * math.pi * i / len(barrido)</span>
+<span class="ln">        c, s = math.cos(a), math.sin(a)</span>
+<span class="ln">        golpe = d &lt; ROBOT["lidar"]["r_max"] - 1e-9</span>
+<span class="ln">        impacto = (int((y + d * s) // CELDA) + 1, int((x + d * c) // CELDA) + 1) if golpe else None</span>
+<span class="ln">        ultima = None</span>
+<span class="ln">        for r in np.arange(0.0, d - 1e-9, 0.04):</span>
+<span class="ln">            celda = (int((y + r * s) // CELDA) + 1, int((x + r * c) // CELDA) + 1)</span>
+<span class="ln">            if not (0 &lt;= celda[0] &lt; NY and 0 &lt;= celda[1] &lt; NX):</span>
+<span class="ln">                break</span>
+<span class="ln">            if celda == ultima or celda == impacto:</span>
+<span class="ln">                continue</span>
+<span class="ln">            ultima = celda</span>
+<span class="ln">            L[celda] = np.clip(L[celda] + L_LIBRE, -LIMITE, LIMITE)</span>
+<span class="ln">            tocada[celda] = True</span>
+<span class="ln">        if impacto and 0 &lt;= impacto[0] &lt; NY and 0 &lt;= impacto[1] &lt; NX:</span>
+<span class="ln">            L[impacto] = np.clip(L[impacto] + L_OCUPADA, -LIMITE, LIMITE)</span>
+<span class="ln">            tocada[impacto] = True</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def distancia_a_obstaculo(segs):</span>
+<span class="ln">    """Distancia del centro de cada celda a la pared o al mueble más cercano (0 dentro de un mueble)."""</span>
+<span class="ln">    x = (np.arange(NX) - 0.5) * CELDA</span>
+<span class="ln">    y = (np.arange(NY) - 0.5) * CELDA</span>
+<span class="ln">    X, Y = np.meshgrid(x, y)</span>
+<span class="ln">    d = np.full(X.shape, np.inf)</span>
+<span class="ln">    for x1, y1, x2, y2 in segs:</span>
+<span class="ln">        ex, ey = x2 - x1, y2 - y1</span>
+<span class="ln">        t = np.clip(((X - x1) * ex + (Y - y1) * ey) / (ex * ex + ey * ey), 0, 1)</span>
+<span class="ln">        d = np.minimum(d, np.hypot(X - x1 - t * ex, Y - y1 - t * ey))</span>
+<span class="ln">    for a, b, c, e in CASA["muebles"].values():</span>
+<span class="ln">        d[(X &gt;= a) &amp; (X &lt;= c) &amp; (Y &gt;= b) &amp; (Y &lt;= e)] = 0.0</span>
+<span class="ln">    return d</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main():</span>
+<span class="ln">    import matplotlib</span>
+<span class="ln">    matplotlib.use("Agg")</span>
+<span class="ln">    import matplotlib.pyplot as plt</span>
+<span class="ln"></span>
+<span class="ln">    rng, segs = np.random.default_rng(42), segmentos()</span>
+<span class="ln">    L, tocada = np.zeros((NY, NX)), np.zeros((NY, NX), bool)</span>
+<span class="ln">    pose, barridos = CASA["base"], 0</span>
+<span class="ln">    for k, (v, w) in enumerate(comandos()):</span>
+<span class="ln">        if k % 4 == 0:                                  # lidar a 5 Hz, control a 20 Hz</span>
+<span class="ln">            actualizar(L, tocada, pose, lidar(pose, segs, rng))</span>
+<span class="ln">            barridos += 1</span>
+<span class="ln">        pose = mover(pose, v, w, DT)</span>
+<span class="ln"></span>
+<span class="ln">    ocupada = L &gt; 0</span>
+<span class="ln">    cerca = distancia_a_obstaculo(segs) &lt;= 0.1 + 1e-9</span>
+<span class="ln">    print(f"{barridos} barridos de {len(comandos()) * DT:.2f} s")</span>
+<span class="ln">    print(f"Celdas conocidas: {tocada.mean() * 100:.1f} % de {NX * NY}")</span>
+<span class="ln">    print(f"Celdas ocupadas: {ocupada.sum()}, de ellas {(ocupada &amp; cerca).sum() / ocupada.sum() * 100:.1f} % "</span>
+<span class="ln">          f"a 10 cm o menos de una pared o un mueble reales")</span>
+<span class="ln"></span>
+<span class="ln">    p = 1 / (1 + np.exp(-L))</span>
+<span class="ln">    fig, ejes = plt.subplots(1, 2, figsize=(11, 4.2))</span>
+<span class="ln">    ejes[0].imshow(1 - p, origin="lower", extent=(-0.1, 8.1, -0.1, 6.1), cmap="gray", vmin=0, vmax=1)</span>
+<span class="ln">    ejes[0].set_title("Probabilidad de ocupada (negro = ocupada, gris = desconocida)")</span>
+<span class="ln">    clases = np.where(~tocada, 0.5, np.where(ocupada, 0.0, 1.0))</span>
+<span class="ln">    ejes[1].imshow(clases, origin="lower", extent=(-0.1, 8.1, -0.1, 6.1), cmap="gray", vmin=0, vmax=1)</span>
+<span class="ln">    ejes[1].set_title("Tres clases: libre, ocupada, desconocida")</span>
+<span class="ln">    fig.savefig("mapa.png", dpi=110, bbox_inches="tight")</span>
+<span class="ln">    print("Listo: mapa.png")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 111 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Con el entorno activado, ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python mapear.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>mapa.png</code>. Cambia <code>P_OCUPADA</code> a <code>0.9</code> y <code>P_LIBRE</code> a <code>0.1</code>, o <code>LIMITE</code> a <code>1.0</code>, y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> el script imprime 418 barridos de 83,45 s, 84,1 % de las celdas conocidas y 582 ocupadas, todas a 10 cm o menos de un obstáculo real. En <code>mapa.png</code>, el negro es ocupado, el blanco libre y el gris desconocido: el interior del sofá, de la mesa y de la cama queda sin explorar (el lidar solo ve la cara que mira al robot). Con 0,9 y 0,1 las ocupadas bajan a 470 (el impacto pesa lo mismo que un pase) y con el límite en 1 son 540. El mapa coincide, salvo por el azar de numpy (otra secuencia que la del navegador), con el del laboratorio (575 ocupadas allá); la duración es la misma, 1.669 ciclos de 0,05 s.</p></div></section>
+<section><h2>Mapas de características y mapas topológicos</h2><div class="analogia"><b>Imagínalo así</b><p>Si te pido que le expliques a un visitante cómo llegar a la cocina, no le das la cuadrícula del piso: le dices «cruza la sala, pasa por la puerta junto al sofá y gira a la derecha». Eso es un mapa topológico. Si en cambio le das el plano con la posición de cada columna y de cada esquina, le das un mapa de características. La rejilla es el plano milimetrado: sirve para todo, pero pesa.</p></div><div class="prose"><p>La rejilla guarda <b>todo el espacio</b>, también el vacío. Hay dos alternativas más compactas, que se ven en el diagrama de abajo sobre la misma casa:</p><ul><li>Un <b>mapa de características</b> (<i>feature-based map</i>, o de <i>landmarks</i>) es una lista: cada marca (una esquina, una puerta, una columna, una baliza como las del <a href="08-filtro-de-kalman.html">capítulo 8</a>) tiene su posición y su incertidumbre. Ocupa muy poco y es el que usa el <b>SLAM</b> (<i>Simultaneous Localization And Mapping</i>, localización y mapeo simultáneos; la sección 3 lo define) con <b>filtro de Kalman extendido</b> (<i>Extended Kalman Filter</i>, <b>EKF</b>), el EKF-SLAM de la sección 4, pero exige poder <b>extraer</b> las marcas de la lectura y <b>reconocer</b> cuál es cuál (la <b>asociación de datos</b>, <i>data association</i>, que es la parte difícil). Con un lidar de paredes lisas, las marcas útiles son las esquinas y los bordes de las puertas.</li><li>Un <b>mapa topológico</b> (<i>topological map</i>) es un grafo: los <b>nodos</b> (<i>nodes</i>) son lugares (la sala, el dormitorio, la cocina) y las <b>aristas</b> (<i>edges</i>) dicen cómo se pasa de uno a otro (la puerta). En la casa del curso solo hay dos, sala–dormitorio y sala–cocina: la puerta entre el dormitorio y la cocina no figura, porque la aspiradora no cabe (entre la cama y el muro quedan 0,40 m y, con 0,17 m de radio a cada lado, la rejilla inflada la cierra, como se ve en el <a href="11-planificacion-de-movimiento.html">capítulo 11</a>). No tiene medidas, o tiene muy pocas (una distancia aproximada por arista). No sirve para esquivar una silla, pero sí para decidir «de la sala a la cocina» sin recorrer 4.800 celdas; los planificadores de ruta de la ciudad (la red de calles) son mapas topológicos.</li></ul></div><figure class="fig fig-comparacion" id="10-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Tres maneras de guardar el mapa de la casa. A la izquierda una rejilla de ocupación con celdas libres, ocupadas y desconocidas. En el centro un mapa de características: puntos de referencia como las esquinas de los cuartos y las puertas con sus coordenadas. A la derecha un mapa topológico: tres nodos, sala, dormitorio y cocina, unidos por aristas que son las puertas por donde cabe la aspiradora: sala con dormitorio y sala con cocina; la puerta entre el dormitorio y la cocina no se dibuja porque la rejilla inflada la cierra." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f10diagrama2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f10diagrama2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f10diagrama2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f10diagrama2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">TRES MAPAS DE LA MISMA CASA: REJILLA, CARACTERÍSTICAS Y TOPOLOGÍA</text>
+<text x="150" y="62" class="t t-b" text-anchor="middle">Rejilla de ocupación</text>
+<text x="430" y="62" class="t t-b" text-anchor="middle">De características</text>
+<text x="710" y="62" class="t t-b" text-anchor="middle">Topológico</text>
+<path d="M30 264L270 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M270 264L270 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M270 84L30 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M30 84L30 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 264L180 234" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 204L180 144" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 114L180 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 174L225.0 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M255.0 174L270 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<rect x="30.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="30.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="99.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="45.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="99.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="60.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="99.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="75.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="189.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="174.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="99.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="90.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="189.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="174.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="105.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="189.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="174.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="120.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="135.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="150.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="165.0" y="84.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="180.0" y="84.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="159.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="144.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="129.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="114.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="195.0" y="84.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="234.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="219.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="204.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="189.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="159.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="144.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="129.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="114.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="210.0" y="84.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="234.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="219.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="204.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="189.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="159.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="144.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="129.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="114.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="225.0" y="84.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="234.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="219.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="204.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="189.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="159.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="144.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="129.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="114.0" width="15.0" height="15.0" style="fill:var(--line);fill-opacity:.5;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="240.0" y="84.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="249.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="234.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="219.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="204.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="189.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="174.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="159.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="144.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="129.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="114.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="99.0" width="15.0" height="15.0" style="fill:var(--good);fill-opacity:.10;stroke:var(--line);stroke-width:.4"/>
+<rect x="255.0" y="84.0" width="15.0" height="15.0" style="fill:var(--ink);fill-opacity:.7;stroke:var(--line);stroke-width:.4"/>
+<path d="M30 264L270 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M270 264L270 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M270 84L30 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M30 84L30 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 264L180 234" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 204L180 144" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 114L180 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M180 174L225.0 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M255.0 174L270 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<text x="150" y="290" class="t t-s t-m" text-anchor="middle">cada celda: libre, ocupada o</text>
+<text x="150" y="306" class="t t-s t-m" text-anchor="middle">desconocida (gris)</text>
+<text x="150" y="332" class="t t-s t-b" text-anchor="middle">Memoria: crece con el área</text>
+<text x="150" y="350" class="t t-s t-m" text-anchor="middle">(4.800 celdas de 10 cm en la casa)</text>
+<path d="M310 264L550 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M550 264L550 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M550 84L310 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M310 84L310 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M460 264L460 234" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M460 204L460 144" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M460 114L460 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M460 174L505.0 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M535.0 174L550 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M305.0 264.0L315.0 264.0M310.0 259.0L310.0 269.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M305.0 84.0L315.0 84.0M310.0 79.0L310.0 89.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M545.0 84.0L555.0 84.0M550.0 79.0L550.0 89.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M545.0 264.0L555.0 264.0M550.0 259.0L550.0 269.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M455.0 264.0L465.0 264.0M460.0 259.0L460.0 269.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M455.0 84.0L465.0 84.0M460.0 79.0L460.0 89.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M455.0 234.0L465.0 234.0M460.0 229.0L460.0 239.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M455.0 204.0L465.0 204.0M460.0 199.0L460.0 209.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M455.0 144.0L465.0 144.0M460.0 139.0L460.0 149.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M455.0 114.0L465.0 114.0M460.0 109.0L460.0 119.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M500.0 174.0L510.0 174.0M505.0 169.0L505.0 179.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M530.0 174.0L540.0 174.0M535.0 169.0L535.0 179.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M317.0 93.0L327.0 93.0M322.0 88.0L322.0 98.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<path d="M383.0 117.0L393.0 117.0M388.0 112.0L388.0 122.0" class="ln" style="stroke:var(--warm);stroke-width:2.2"/>
+<ellipse cx="460.0" cy="219.0" rx="13" ry="7" style="fill:none;stroke:var(--warm);stroke-width:1.2;stroke-dasharray:3 2"/>
+<text x="430" y="290" class="t t-s t-m" text-anchor="middle">una lista: cada marca con su</text>
+<text x="430" y="306" class="t t-s t-m" text-anchor="middle">posición (y su incertidumbre)</text>
+<text x="430" y="332" class="t t-s t-b" text-anchor="middle">Memoria: crece con las marcas</text>
+<text x="430" y="350" class="t t-s t-m" text-anchor="middle">(compacta; hay que reconocerlas)</text>
+<path d="M590 264L830 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M830 264L830 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M830 84L590 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M590 84L590 264" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M740 264L740 234" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M740 204L740 144" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M740 114L740 84" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M740 174L785.0 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M815.0 174L830 174" class="ln" style="stroke:var(--ink);stroke-width:2.4"/>
+<path d="M665.0 174.0L740.0 219.0L785.0 219.0" class="ln" style="stroke:var(--accent);stroke-width:2.6"/>
+<circle cx="740" cy="219.0" r="3.5" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<path d="M665.0 174.0L740.0 129.0L785.0 129.0" class="ln" style="stroke:var(--accent);stroke-width:2.6"/>
+<circle cx="740" cy="129.0" r="3.5" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<circle cx="665.0" cy="174" r="15" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2"/>
+<text x="665.0" y="178" class="t t-xs t-b" text-anchor="middle">SAL</text>
+<circle cx="785.0" cy="219.0" r="15" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2"/>
+<text x="785.0" y="223.0" class="t t-xs t-b" text-anchor="middle">DOR</text>
+<circle cx="785.0" cy="129.0" r="15" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2"/>
+<text x="785.0" y="133.0" class="t t-xs t-b" text-anchor="middle">COC</text>
+<text x="710" y="290" class="t t-s t-m" text-anchor="middle">lugares y puertas por donde</text>
+<text x="710" y="306" class="t t-s t-m" text-anchor="middle">cabe: «de aquí se llega allá»</text>
+<text x="710" y="332" class="t t-s t-b" text-anchor="middle">Memoria: mínima, sin medidas</text>
+<text x="710" y="350" class="t t-s t-m" text-anchor="middle">(sirve para decidir, no para esquivar)</text>
+</svg></div><figcaption><b>Tres mapas de la misma casa.</b> La rejilla guarda cada celda de 10 cm (aquí dibujada de 50 cm), con libres, ocupadas y desconocidas; el mapa de características guarda una lista de marcas con su posición; el topológico guarda lugares y las puertas por donde cabe la aspiradora (sin la de dormitorio a cocina), sin medidas. Cuanto menos geométrico es el mapa, menos pesa y menos sirve para esquivar obstáculos.</figcaption></figure><div class="prose"><p>En la práctica se combinan: una rejilla para moverse con precisión por el cuarto y una capa topológica por encima para decidir la secuencia de cuartos. Es la misma jerarquía que tiene el mapa de calles de cualquier aplicación de navegación frente a la foto satelital.</p></div></section>
+<section><h2>El problema del huevo y la gallina: localizar y mapear a la vez</h2><div class="analogia"><b>Imagínalo así</b><p>Te sueltan en una casa desconocida con los ojos vendados a medias y te piden dibujar el plano. Para saber dónde dibujar la pared necesitas saber dónde estás; para saber dónde estás, necesitarías el plano. Si cuentas tus pasos y te equivocas un poco al principio, tu plano sale torcido, y como tu plano está torcido, te crees en un lugar que no es. Cada error alimenta al otro.</p></div><div class="prose"><p>Los capítulos <a href="08-filtro-de-kalman.html">8</a> y <a href="09-filtro-de-particulas.html">9</a> resolvieron la localización suponiendo un mapa <b>conocido</b>. Con la pose conocida, este capítulo ya resolvió el mapeo (primer laboratorio, donde el lidar tenía la pose verdadera). Lo difícil es que <b>ninguna de las dos cosas se conoce</b>: es el <b>SLAM</b>. Formalmente se quiere la distribución conjunta de la trayectoria y el mapa dadas las lecturas <span class="math">z</span> y las órdenes (o la odometría) <span class="math">u</span>:</p><div class="math-display">p(x_{1:t},\, m \mid z_{1:t},\, u_{1:t})</div><p>El problema se vuelve visible con la odometría del <a href="03-cinematica-directa.html">capítulo 3</a>, una cuenta que solo acumula: en el segundo laboratorio de este capítulo (una rueda 0,3 % más ancha de lo que el robot cree y 1 % de ruido en cada rueda) el error de giro se acumula y, al volver a la base, la odometría dice que está a 1,20 m de ella y torcida 16,9°. Los puntos del lidar se colocan según esa pose equivocada y cada pared aparece dos veces, una por cada pasada. Ningún sensor corrige eso solo: el lidar mide la distancia a la pared, no dónde está el robot en el mundo.</p></div><figure class="fig fig-esquema" id="10-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="El problema del huevo y la gallina. Para localizar al robot hace falta el mapa; para construir el mapa hace falta la pose del robot. Si la odometría tiene error, los puntos del lidar se colocan mal y el mapa sale torcido; un mapa torcido a su vez da una localización equivocada. SLAM estima las dos cosas juntas: la distribución conjunta de la trayectoria y el mapa dadas las lecturas y las órdenes." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f10diagrama3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f10diagrama3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f10diagrama3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f10diagrama3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL HUEVO Y LA GALLINA: LOCALIZAR NECESITA EL MAPA, MAPEAR NECESITA LA POSE</text>
+<rect x="60" y="70" width="230" height="74" rx="8" class="caja"/>
+<text x="175" y="100" class="t t-b" text-anchor="middle">Localización</text>
+<text x="175" y="120" class="t t-s t-m" text-anchor="middle">¿dónde estoy?</text>
+<text x="175" y="136" class="t t-s t-mono t-m" text-anchor="middle">p(x | mapa, lecturas)</text>
+<rect x="60" y="250" width="230" height="74" rx="8" class="caja"/>
+<text x="175" y="280" class="t t-b" text-anchor="middle">Mapeo</text>
+<text x="175" y="300" class="t t-s t-m" text-anchor="middle">¿cómo es el lugar?</text>
+<text x="175" y="316" class="t t-s t-mono t-m" text-anchor="middle">p(mapa | poses, lecturas)</text>
+<path d="M340 107C400 107 400 287 340 287" class="ln" style="stroke-width:2"/>
+<path d="M120 144L120 250" class="ln" style="stroke-width:2.4;stroke:var(--warm)" marker-end="url(#f10diagrama3-w)"/>
+<path d="M230 250L230 144" class="ln" style="stroke-width:2.4;stroke:var(--warm)" marker-end="url(#f10diagrama3-w)"/>
+<text x="104" y="200" class="t t-s t-b k-warm" text-anchor="end">pose</text>
+<text x="246" y="200" class="t t-s t-b k-warm" text-anchor="start">mapa</text>
+<text x="104" y="216" class="t t-xs t-m" text-anchor="end">con error</text>
+<text x="246" y="216" class="t t-xs t-m" text-anchor="start">con error</text>
+<rect x="420" y="70" width="400" height="254" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="620" y="98" class="t t-b" text-anchor="middle">SLAM: estimar las dos cosas a la vez</text>
+<text x="620" y="130" class="t t-mono" text-anchor="middle">p( x₁, …, x_t , m  |  z₁, …, z_t , u₁, …, u_t )</text>
+<text x="440" y="168" class="t t-s t-b t-mono" text-anchor="start">x₁ … x_t</text>
+<text x="520" y="168" class="t t-s" text-anchor="start">toda la trayectoria (o solo la pose actual)</text>
+<text x="440" y="190" class="t t-s t-b t-mono" text-anchor="start">m</text>
+<text x="520" y="190" class="t t-s" text-anchor="start">el mapa (rejilla, marcas)</text>
+<text x="440" y="212" class="t t-s t-b t-mono" text-anchor="start">z</text>
+<text x="520" y="212" class="t t-s" text-anchor="start">lecturas del lidar o de la cámara</text>
+<text x="440" y="234" class="t t-s t-b t-mono" text-anchor="start">u</text>
+<text x="520" y="234" class="t t-s" text-anchor="start">órdenes o lecturas de la odometría</text>
+<text x="620" y="276" class="t t-s t-m" text-anchor="middle">Tres familias de solución: filtros (EKF-SLAM), filtros de</text>
+<text x="620" y="292" class="t t-s t-m" text-anchor="middle">partículas (FastSLAM) y grafos de poses con mínimos cuadrados.</text>
+<text x="620" y="310" class="t t-s t-b" text-anchor="middle">Hoy dominan los grafos.</text>
+</svg></div><figcaption><b>Localizar necesita el mapa, mapear necesita la pose.</b> Cada uno de los dos problemas, por separado, supone el otro resuelto. SLAM estima la trayectoria y el mapa juntos, con la distribución conjunta de la derecha; las tres familias de solución son los filtros, las partículas y los grafos.</figcaption></figure><div class="prose"><p>Las soluciones se agrupan en tres familias, en orden cronológico: los <b>filtros</b> (EKF-SLAM, Smith, Self y Cheeseman, 1986-1990), las <b>partículas</b> (FastSLAM, Montemerlo y colaboradores, 2002, y su versión de rejilla, <code>gmapping</code>, que lleva un mapa por partícula, como el filtro del <a href="09-filtro-de-particulas.html">capítulo 9</a>) y los <b>grafos de poses</b> (Lu y Milios, 1997; Thrun y Montemerlo, 2006). Es habitual dividir cualquier sistema en un <b>frente</b> (<i>front-end</i>), que convierte las lecturas en restricciones (alinear dos barridos, reconocer un lugar), y una <b>retaguardia</b> (<i>back-end</i>), que optimiza la trayectoria y el mapa con esas restricciones. Las dos secciones siguientes son el frente (ICP) y la retaguardia (el grafo).</p></div></section>
+<section><h2>EKF-SLAM y su costo cuadrático</h2><div class="analogia"><b>Imagínalo así</b><p>Imagina un grupo de excursionistas atados con cuerdas elásticas: cuando uno avanza, los demás sienten el tirón. Si de pronto uno de ellos encuentra un mojón conocido y se corrige, el tirón se reparte por todas las cuerdas y todos se corrigen un poco. En EKF-SLAM las «cuerdas» son las correlaciones entre lo que el robot cree del mapa y de sí mismo, y guardarlas es lo que lo hace caro.</p></div><div class="prose"><p>El <b>EKF-SLAM</b> aplica el filtro de Kalman extendido del <a href="08-filtro-de-kalman.html">capítulo 8</a> a un estado que junta al robot y a todas las marcas, <span class="math">N</span> de ellas:</p><div class="math-display">\mu = (x,\ y,\ \theta,\ m_{1,x},\ m_{1,y},\ \dots,\ m_{N,x},\ m_{N,y})^\top, \qquad \Sigma \in \mathbb{R}^{(3+2N)\times(3+2N)}</div><p>La <b>predicción</b> con el movimiento solo cambia la pose: las marcas no se mueven, así que solo se actualiza el bloque del robot y sus cruces con las marcas. La <b>corrección</b> con la marca <span class="math">j</span> (distancia y rumbo, como las balizas del capítulo 8) usa la ganancia de siempre,</p><div class="math-display">K = \bar\Sigma\, H^\top (H \bar\Sigma H^\top + R)^{-1}, \qquad \Sigma = (I - K H)\,\bar\Sigma</div><p>con <span class="math">H</span> nula salvo en las columnas de la pose y de la marca <span class="math">j</span>. Lo notable es que <span class="math">K</span> <b>no es nula en las demás marcas</b>: como la covarianza <span class="math">\bar\Sigma</span> guarda las correlaciones entre todo lo estimado, ver una marca mejora la estimación de las que se veían junto a ella. Cuando el robot reconoce una marca vista hace mucho, la corrección viaja por esas correlaciones hasta la pose y todo el mapa. Ese reparto es el corazón del cierre de lazo, y es lo que hace correcta la solución.</p><p>También es lo que la encarece. <span class="math">\Sigma</span> es densa y tiene <span class="math">(3 + 2N)^2</span> entradas; cada corrección es una actualización de rango bajo de toda la matriz, de costo <span class="math">O(N^2)</span> en tiempo (y en memoria). Con 100 marcas son 41.209 entradas; con 1.000, más de cuatro millones; con 10.000, cuatrocientos millones.</p></div><figure class="fig fig-esquema" id="10-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 462" style="min-width:760px" role="img" aria-label="Estructura de EKF-SLAM. El vector de estado junta la pose del robot, de tres números, con las coordenadas de cada una de las N marcas, dos por marca: tiene tres más dos N entradas. La covarianza es una matriz cuadrada de ese tamaño con bloques: pose contra pose, pose contra marcas y marcas contra marcas. Con 100 marcas son 203 por 203, 41.209 entradas; con 1.000 marcas, más de 4 millones. Cada corrección toca toda la matriz: costo cuadrático en N." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f10diagrama4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f10diagrama4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f10diagrama4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f10diagrama4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EKF-SLAM: UN ESTADO GRANDE Y UNA COVARIANZA QUE CRECE AL CUADRADO</text>
+<text x="30" y="60" class="t t-b" text-anchor="start">Estado  μ</text>
+<rect x="110" y="42" width="80" height="30" style="fill:var(--accent);fill-opacity:.25;stroke:var(--accent);stroke-width:1.4"/>
+<text x="150.0" y="62" class="t t-s t-b t-mono" text-anchor="middle">x, y, θ</text>
+<rect x="190" y="42" width="56" height="30" style="fill:var(--warm);fill-opacity:.25;stroke:var(--warm);stroke-width:1.4"/>
+<text x="218.0" y="62" class="t t-s t-b t-mono" text-anchor="middle">m₁</text>
+<rect x="246" y="42" width="56" height="30" style="fill:var(--warm);fill-opacity:.25;stroke:var(--warm);stroke-width:1.4"/>
+<text x="274.0" y="62" class="t t-s t-b t-mono" text-anchor="middle">m₂</text>
+<rect x="302" y="42" width="40" height="30" style="fill:var(--warm);fill-opacity:.25;stroke:var(--warm);stroke-width:1.4"/>
+<text x="322.0" y="62" class="t t-s t-b t-mono" text-anchor="middle">…</text>
+<rect x="342" y="42" width="56" height="30" style="fill:var(--warm);fill-opacity:.25;stroke:var(--warm);stroke-width:1.4"/>
+<text x="370.0" y="62" class="t t-s t-b t-mono" text-anchor="middle">m_N</text>
+<text x="110" y="92" class="t t-s t-m" text-anchor="start">3 + 2N entradas</text>
+<text x="30" y="132" class="t t-b" text-anchor="start">Covarianza  Σ</text>
+<rect x="110" y="144" width="70" height="70" style="fill:var(--accent);fill-opacity:0.55;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="180" y="144" width="60" height="70" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="240" y="144" width="60" height="70" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="300" y="144" width="60" height="70" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="110" y="214" width="70" height="60" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="180" y="214" width="60" height="60" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="240" y="214" width="60" height="60" style="fill:var(--line);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="300" y="214" width="60" height="60" style="fill:var(--line);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="110" y="274" width="70" height="60" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="180" y="274" width="60" height="60" style="fill:var(--line);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="240" y="274" width="60" height="60" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="300" y="274" width="60" height="60" style="fill:var(--line);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="110" y="334" width="70" height="60" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="180" y="334" width="60" height="60" style="fill:var(--line);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="240" y="334" width="60" height="60" style="fill:var(--line);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<rect x="300" y="334" width="60" height="60" style="fill:var(--warm);fill-opacity:0.35;stroke:var(--ink);stroke-opacity:.5;stroke-width:1"/>
+<text x="102" y="183.0" class="t t-xs t-mono" text-anchor="end">robot</text>
+<text x="145.0" y="138" class="t t-xs t-mono" text-anchor="middle">robot</text>
+<text x="102" y="248.0" class="t t-xs t-mono" text-anchor="end">m₁</text>
+<text x="210.0" y="138" class="t t-xs t-mono" text-anchor="middle">m₁</text>
+<text x="102" y="308.0" class="t t-xs t-mono" text-anchor="end">m₂</text>
+<text x="270.0" y="138" class="t t-xs t-mono" text-anchor="middle">m₂</text>
+<text x="102" y="368.0" class="t t-xs t-mono" text-anchor="end">m_N</text>
+<text x="330.0" y="138" class="t t-xs t-mono" text-anchor="middle">m_N</text>
+<text x="145" y="182" class="t t-xs t-b" text-anchor="middle">3×3</text>
+<text x="235" y="412" class="t t-xs t-m" text-anchor="middle">bloque robot (3×3), cruces robot-marca y N bloques de 2×2</text>
+<rect x="450" y="42" width="390" height="150" rx="8" class="caja"/>
+<text x="470" y="66" class="t t-xs t-b t-m" text-anchor="start">COSTO DE CADA CORRECCIÓN</text>
+<text x="470" y="90" class="t t-s t-mono" text-anchor="start">predecir:  Σ ← F Σ Fᵀ + Q  (solo cambia la pose)</text>
+<text x="470" y="112" class="t t-s t-mono" text-anchor="start">corregir:  K = Σ Hᵀ (H Σ Hᵀ + R)⁻¹</text>
+<text x="470" y="134" class="t t-s t-mono" text-anchor="start">            Σ ← (I − K H) Σ</text>
+<text x="470" y="164" class="t t-s" text-anchor="start">Σ tiene (3 + 2N)² entradas y se actualiza entera:</text>
+<text x="470" y="182" class="t t-s t-b" text-anchor="start">O(N²) por cada medición.</text>
+<rect x="450" y="208" width="390" height="166" rx="8" class="caja"/>
+<text x="470" y="232" class="t t-xs t-b t-m" text-anchor="start">TAMAÑO DE Σ SEGÚN EL NÚMERO DE MARCAS</text>
+<text x="480" y="256" class="t t-s t-b t-mono" text-anchor="start">N</text>
+<text x="560" y="256" class="t t-s t-b t-mono" text-anchor="start">tamaño</text>
+<text x="720" y="256" class="t t-s t-b t-mono" text-anchor="start">entradas de Σ</text>
+<text x="480" y="278" class="t t-s t-mono" text-anchor="start">10</text>
+<text x="560" y="278" class="t t-s t-mono" text-anchor="start">23 × 23</text>
+<text x="720" y="278" class="t t-s t-mono" text-anchor="start">529</text>
+<text x="480" y="300" class="t t-s t-mono" text-anchor="start">100</text>
+<text x="560" y="300" class="t t-s t-mono" text-anchor="start">203 × 203</text>
+<text x="720" y="300" class="t t-s t-mono" text-anchor="start">41.209</text>
+<text x="480" y="322" class="t t-s t-mono" text-anchor="start">1.000</text>
+<text x="560" y="322" class="t t-s t-mono" text-anchor="start">2.003 × 2.003</text>
+<text x="720" y="322" class="t t-s t-mono" text-anchor="start">4.012.009</text>
+<text x="480" y="344" class="t t-s t-mono" text-anchor="start">10.000</text>
+<text x="560" y="344" class="t t-s t-mono" text-anchor="start">20.003 × 20.003</text>
+<text x="720" y="344" class="t t-s t-mono" text-anchor="start">400.120.009</text>
+<text x="30" y="448" class="t t-s t-m" text-anchor="start">Otro límite: linealizar con un solo punto (el EKF) falla cuando el error de giro es grande, y un asociado equivocado de marca no se deshace.</text>
+</svg></div><figcaption><b>La estructura del EKF-SLAM.</b> El estado junta la pose (3 números) con 2 por marca; la covarianza tiene bloques de pose contra pose, pose contra marcas y marcas contra marcas, y se actualiza completa en cada corrección. La tabla da su tamaño según el número de marcas <span class="math">N</span>: crece con el cuadrado.</figcaption></figure><div class="prose"><p>Hay otros límites. El EKF linealiza en un solo punto, y con errores de giro grandes la linealización falla y el filtro se vuelve <b>inconsistente</b> (cree saber más de lo que sabe). Una marca mal asociada contamina todo y no se puede deshacer. Por eso el EKF-SLAM sirvió para entender el problema (y para mapas chicos) y hoy casi nadie lo usa en robots de interior; los sistemas de lidar y los de cámara, como se verá, usan grafos.</p></div></section>
+<section><h2>Alinear lecturas: ICP (<i>iterative closest point</i>)</h2><div class="analogia"><b>Imagínalo así</b><p>Tienes dos calcos de la misma planta de una casa hechos desde dos puestos distintos, a mano alzada. Los pones uno sobre otro en la mesa a la luz de una ventana: no coinciden. Mueves y giras uno hasta que la mayoría de los trazos casi se tocan; luego lo repites con más cuidado. Eso es ICP: emparejar cada punto con el trazo más cercano del otro, mover el calco para que esos pares se acerquen lo más posible y volver a empezar.</p></div><div class="prose"><p>Un barrido del lidar es una nube de puntos en el marco del robot. Si el robot se movió entre dos barridos, la misma pared aparece en lugares distintos; <b>alinear</b> los barridos (<i>scan matching</i>) da cuánto se movió, sin usar las ruedas. El <b>ICP</b> (<i>Iterative Closest Point</i>, punto más cercano iterativo; Besl y McKay, 1992, y Chen y Medioni, 1992) lo hace así, con una nube <span class="math">P = \{p_i\}</span> por mover y una nube <span class="math">Q</span> de referencia:</p><ol class="steps"><li><span><b>Emparejar.</b> Para cada <span class="math">p_i</span> (ya transformado con la estimación actual) tomar su vecino más cercano <span class="math">q_i</span> en <span class="math">Q</span>; descartar los pares a más de una distancia máxima (0,5 m aquí) por si el punto no tiene pareja.</span></li><li><span><b>Alinear.</b> Hallar el giro <span class="math">R</span> y la traslación <span class="math">t</span> que minimicen <span class="math">\sum_i \lVert R p_i + t - q_i \rVert^2</span> para esos pares.</span></li><li><span><b>Aplicar y repetir</b> hasta que la transformación casi no cambie.</span></li></ol><p>El paso 2 tiene una solución cerrada. Derivando respecto de <span class="math">t</span> se obtiene <span class="math">t = \bar q - R\bar p</span>, con <span class="math">\bar p</span> y <span class="math">\bar q</span> las medias de los puntos emparejados. Sustituyendo y centrando (<span class="math">p'_i = p_i - \bar p</span>, <span class="math">q'_i = q_i - \bar q</span>), queda por minimizar <span class="math">\sum_i \lVert R p'_i - q'_i \rVert^2</span>. Como <span class="math">R</span> es una rotación, <span class="math">\lVert R p'_i \rVert = \lVert p'_i \rVert</span>, y al expandir el cuadrado solo importa el término cruzado:</p><div class="math-display">\sum_i \lVert R p'_i - q'_i \rVert^2 = \sum_i \lVert p'_i \rVert^2 + \sum_i \lVert q'_i \rVert^2 - 2\sum_i {q'_i}^\top R\, p'_i</div><p>Minimizar equivale a <b>maximizar</b> <span class="math">\sum_i {q'_i}^\top R\, p'_i = \operatorname{tr}(R H)</span>, con la matriz <span class="math">H = \sum_i p'_i {q'_i}^\top</span> (de 2 × 2 en el plano). Sea <span class="math">H = U S V^\top</span> su <b>descomposición en valores singulares</b> (SVD; el álgebra detrás está en <a href="https://aaramirez.github.io/mate-algebra-lineal/temario.html" target="_blank" rel="noopener">Álgebra lineal</a>). Entonces <span class="math">\operatorname{tr}(R U S V^\top) = \operatorname{tr}(S\, V^\top R U)</span>, y como <span class="math">M = V^\top R U</span> es ortogonal, sus entradas valen a lo sumo 1 y la traza queda acotada por <span class="math">\operatorname{tr}(S)</span>, que se alcanza con <span class="math">M = I</span>. De ahí:</p><div class="math-display">R = V U^\top</div><p>Si <span class="math">\det(V U^\top) = -1</span> el resultado sería una reflexión y no un giro; se corrige cambiando el signo de la última columna de <span class="math">V</span>. En el plano la SVD se reduce a un arcotangente: <span class="math">\theta = \operatorname{atan2}\!\big(\sum_i (p'_{i,x} q'_{i,y} - p'_{i,y} q'_{i,x}),\ \sum_i (p'_{i,x} q'_{i,x} + p'_{i,y} q'_{i,y})\big)</span>, que es lo que usa el laboratorio; la práctica usa la SVD general, la que sirve en 3D.</p></div><figure class="fig fig-flujo" id="10-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="Una iteración de ICP en tres pasos y dos nubes de puntos. Izquierda: la nube objetivo (cruces) y la fuente (círculos) desalineadas; cada punto de la fuente se une con su vecino más cercano. Centro: se restan los centroides, se forma la matriz H con las sumas de productos, se calcula su descomposición en valores singulares U S Vt, la rotación es V por U transpuesta y la traslación lleva el centroide de la fuente al del objetivo. Derecha: tras mover la fuente, las nubes casi coinciden y se repite hasta que el error deja de bajar." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f10diagrama5-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f10diagrama5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f10diagrama5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f10diagrama5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">ICP: EMPAREJAR CON EL VECINO MÁS CERCANO, ALINEAR EN FORMA CERRADA, REPETIR</text>
+<path d="M36.0 100.0L44.0 100.0M40.0 96.0L40.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M48.0 100.0L56.0 100.0M52.0 96.0L52.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M60.0 100.0L68.0 100.0M64.0 96.0L64.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M72.0 100.0L80.0 100.0M76.0 96.0L76.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M84.0 100.0L92.0 100.0M88.0 96.0L88.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M96.0 100.0L104.0 100.0M100.0 96.0L100.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M108.0 100.0L116.0 100.0M112.0 96.0L112.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M120.0 100.0L128.0 100.0M124.0 96.0L124.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M132.0 100.0L140.0 100.0M136.0 96.0L136.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M144.0 100.0L152.0 100.0M148.0 96.0L148.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 100.0L164.0 100.0M160.0 96.0L160.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 112.0L164.0 112.0M160.0 108.0L160.0 116.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 124.0L164.0 124.0M160.0 120.0L160.0 128.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 136.0L164.0 136.0M160.0 132.0L160.0 140.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 148.0L164.0 148.0M160.0 144.0L160.0 152.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 160.0L164.0 160.0M160.0 156.0L160.0 164.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 172.0L164.0 172.0M160.0 168.0L160.0 176.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M156.0 184.0L164.0 184.0M160.0 180.0L160.0 188.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M78.7 106.8L76.0 100.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M90.3 109.7L88.0 100.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M102.0 112.6L100.0 100.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M113.6 115.5L112.0 100.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M125.2 118.4L124.0 100.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M136.9 121.3L136.0 100.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M148.5 124.2L160.0 124.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M160.2 127.1L160.0 124.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M171.8 130.0L160.0 136.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M183.5 132.9L160.0 136.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M195.1 135.9L160.0 136.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M192.2 147.5L160.0 148.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M189.3 159.1L160.0 160.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M186.4 170.8L160.0 172.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M183.5 182.4L160.0 184.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M180.6 194.1L160.0 184.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M177.7 205.7L160.0 184.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<path d="M174.8 217.4L160.0 184.0" style="stroke:var(--muted);stroke-width:.9;stroke-dasharray:2 2;fill:none"/>
+<circle cx="78.7" cy="106.8" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="90.3" cy="109.7" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="102.0" cy="112.6" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="113.6" cy="115.5" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="125.2" cy="118.4" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="136.9" cy="121.3" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="148.5" cy="124.2" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="160.2" cy="127.1" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="171.8" cy="130.0" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="183.5" cy="132.9" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="195.1" cy="135.9" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="192.2" cy="147.5" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="189.3" cy="159.1" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="186.4" cy="170.8" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="183.5" cy="182.4" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="180.6" cy="194.1" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="177.7" cy="205.7" r="3.6" style="fill:var(--warm);stroke:none"/>
+<circle cx="174.8" cy="217.4" r="3.6" style="fill:var(--warm);stroke:none"/>
+<text x="110" y="74" class="t t-b" text-anchor="middle">1. emparejar</text>
+<text x="110" y="250" class="t t-s t-m" text-anchor="middle">cada punto de la fuente (naranja) con</text>
+<text x="110" y="266" class="t t-s t-m" text-anchor="middle">su vecino más cercano del objetivo (+)</text>
+<path d="M215 150L262 150" class="ln" style="stroke-width:2" marker-end="url(#f10diagrama5-m)"/>
+<rect x="272" y="56" width="300" height="260" rx="8" class="caja"/>
+<text x="422" y="78" class="t t-b" text-anchor="middle">2. alinear (forma cerrada)</text>
+<text x="286" y="108" class="t t-s t-b" text-anchor="start">centroides:</text>
+<text x="286" y="123" class="t t-s t-mono t-m" text-anchor="start">p̄ = media(pᵢ),  q̄ = media(qᵢ)</text>
+<text x="286" y="138" class="t t-s t-b" text-anchor="start">centrar:</text>
+<text x="286" y="153" class="t t-s t-mono t-m" text-anchor="start">p′ᵢ = pᵢ − p̄,  q′ᵢ = qᵢ − q̄</text>
+<text x="286" y="168" class="t t-s t-b" text-anchor="start">matriz:</text>
+<text x="286" y="183" class="t t-s t-mono t-m" text-anchor="start">H = Σ p′ᵢ q′ᵢᵀ</text>
+<text x="286" y="198" class="t t-s t-b" text-anchor="start">SVD:</text>
+<text x="286" y="213" class="t t-s t-mono t-m" text-anchor="start">H = U S Vᵀ</text>
+<text x="286" y="228" class="t t-s t-b" text-anchor="start">giro:</text>
+<text x="286" y="243" class="t t-s t-mono t-m" text-anchor="start">R = V Uᵀ   (si det R &lt; 0, V₂ ← −V₂)</text>
+<text x="286" y="258" class="t t-s t-b" text-anchor="start">traslación:</text>
+<text x="286" y="273" class="t t-s t-mono t-m" text-anchor="start">t = q̄ − R p̄</text>
+<path d="M575 150L615 150" class="ln" style="stroke-width:2" marker-end="url(#f10diagrama5-m)"/>
+<path d="M606.0 100.0L614.0 100.0M610.0 96.0L610.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M618.0 100.0L626.0 100.0M622.0 96.0L622.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M630.0 100.0L638.0 100.0M634.0 96.0L634.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M642.0 100.0L650.0 100.0M646.0 96.0L646.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M654.0 100.0L662.0 100.0M658.0 96.0L658.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M666.0 100.0L674.0 100.0M670.0 96.0L670.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M678.0 100.0L686.0 100.0M682.0 96.0L682.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M690.0 100.0L698.0 100.0M694.0 96.0L694.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M702.0 100.0L710.0 100.0M706.0 96.0L706.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M714.0 100.0L722.0 100.0M718.0 96.0L718.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 100.0L734.0 100.0M730.0 96.0L730.0 104.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 112.0L734.0 112.0M730.0 108.0L730.0 116.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 124.0L734.0 124.0M730.0 120.0L730.0 128.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 136.0L734.0 136.0M730.0 132.0L730.0 140.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 148.0L734.0 148.0M730.0 144.0L730.0 152.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 160.0L734.0 160.0M730.0 156.0L730.0 164.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 172.0L734.0 172.0M730.0 168.0L730.0 176.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<path d="M726.0 184.0L734.0 184.0M730.0 180.0L730.0 188.0" style="stroke:var(--ink);stroke-width:1.6;fill:none"/>
+<circle cx="611.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="623.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="635.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="647.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="659.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="671.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="683.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="695.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="707.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="719.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="101" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="113" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="125" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="137" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="149" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="161" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="173" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<circle cx="731.5" cy="185" r="3.6" style="fill:var(--warm);fill-opacity:.9;stroke:none"/>
+<text x="700" y="74" class="t t-b" text-anchor="middle">3. aplicar y repetir</text>
+<text x="700" y="250" class="t t-s t-m" text-anchor="middle">se mueve la fuente con (R, t),</text>
+<text x="700" y="266" class="t t-s t-m" text-anchor="middle">se vuelve a emparejar y se detiene</text>
+<text x="700" y="282" class="t t-s t-m" text-anchor="middle">cuando el error ya no baja</text>
+<rect x="40" y="330" width="780" height="56" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="60" y="354" class="t t-s t-b" text-anchor="start">ICP converge a un mínimo local: necesita una suposición inicial cercana (la odometría la da).</text>
+<text x="60" y="374" class="t t-s" text-anchor="start">Con la deriva de la casa a 0,3 % de diferencia entre ruedas funciona; con 0,7 % ya no.</text>
+</svg></div><figcaption><b>Una iteración de ICP.</b> Se empareja cada punto de la fuente con el más cercano del objetivo, se centran las nubes, se calcula la SVD de <span class="math">H</span> y se obtienen <span class="math">R = VU^\top</span> y <span class="math">t = \bar q - R\bar p</span>; se mueve la fuente y se repite. Converge a un mínimo local: la suposición inicial importa.</figcaption></figure><div class="prose"><p>ICP converge siempre, pero a un <b>mínimo local</b>: los emparejamientos de la primera vuelta pueden ser casi todos erróneos si las nubes empiezan muy desalineadas. Por eso se arranca con la odometría como suposición inicial, y por eso hay variantes (punto a línea, <i>Generalized ICP</i>, <b>NDT</b>, <i>Normal Distributions Transform</i>, transformada de distribuciones normales) y un chequeo de calidad (residuo y número de pares) antes de confiar en el resultado. En esta casa, con un par de barridos desde poses cercanas, la práctica recupera el desplazamiento con menos de 4 cm de error hasta 40° de giro y falla con 80°.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Alinea dos barridos del lidar con ICP y SVD, y mira dónde deja de funcionar</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno activado, <code>casa.py</code> y SciPy (<code>pip install scipy</code>, ya instalado desde el <a href="02-posiciones-y-giros.html">capítulo 2</a>).</p><ol class="steps"><li><span>Guarda este script como <code>icp.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""icp.py: alinear dos barridos del lidar con ICP (punto a punto, SVD) y ver hasta dónde aguanta.</span>
+<span class="ln"></span>
+<span class="ln">Dos barridos desde poses cercanas de la sala; ICP busca la transformación entre ellos y se compara con la</span>
+<span class="ln">verdad. Usa casa.py (capítulo 1) y SciPy (cKDTree para el vecino más cercano). Uso:  python icp.py</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln">from scipy.spatial import cKDTree</span>
+<span class="ln"></span>
+<span class="ln">from casa import ROBOT, lidar, segmentos</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def puntos(pose, barrido):</span>
+<span class="ln">    """Puntos del barrido en el marco del propio robot, sin las lecturas máximas."""</span>
+<span class="ln">    a = 2 * math.pi * np.arange(len(barrido)) / len(barrido)</span>
+<span class="ln">    ok = barrido &lt; ROBOT["lidar"]["r_max"] - 1e-6</span>
+<span class="ln">    return np.column_stack([barrido[ok] * np.cos(a[ok]), barrido[ok] * np.sin(a[ok])])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def alinear(P, Q):</span>
+<span class="ln">    """Mínimos cuadrados cerrado: R, t tales que R p + t ≈ q (centrar, SVD de H, R = V Uᵀ)."""</span>
+<span class="ln">    pc, qc = P.mean(axis=0), Q.mean(axis=0)</span>
+<span class="ln">    H = (P - pc).T @ (Q - qc)</span>
+<span class="ln">    U, _, Vt = np.linalg.svd(H)</span>
+<span class="ln">    D = np.diag([1.0, np.sign(np.linalg.det(Vt.T @ U.T))])   # evita una reflexión</span>
+<span class="ln">    R = Vt.T @ D @ U.T</span>
+<span class="ln">    return R, qc - R @ pc</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def icp(P, Q, R0=np.eye(2), t0=np.zeros(2), max_dist=0.5, iteraciones=60):</span>
+<span class="ln">    """Alinea la nube P con Q. Cada vuelta: emparejar, descartar pares lejanos, alinear, repetir."""</span>
+<span class="ln">    arbol = cKDTree(Q)</span>
+<span class="ln">    R, t = R0.copy(), t0.copy()</span>
+<span class="ln">    for k in range(iteraciones):</span>
+<span class="ln">        d, j = arbol.query(P @ R.T + t)</span>
+<span class="ln">        buenos = d &lt; max_dist</span>
+<span class="ln">        if buenos.sum() &lt; 10:</span>
+<span class="ln">            break</span>
+<span class="ln">        dR, dt = alinear(P[buenos] @ R.T + t, Q[j[buenos]])</span>
+<span class="ln">        R, t = dR @ R, dR @ t + dt</span>
+<span class="ln">        if np.hypot(*dt) + abs(math.atan2(dR[1, 0], dR[0, 0])) &lt; 1e-8:</span>
+<span class="ln">            break</span>
+<span class="ln">    d, j = arbol.query(P @ R.T + t)</span>
+<span class="ln">    buenos = d &lt; max_dist</span>
+<span class="ln">    return R, t, math.sqrt(np.mean(d[buenos] ** 2)), int(buenos.sum()), k + 1</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def pose_relativa(a, b):</span>
+<span class="ln">    """Pose de b vista desde a: a⁻¹ ∘ b, como (x, y, θ)."""</span>
+<span class="ln">    c, s = math.cos(a[2]), math.sin(a[2])</span>
+<span class="ln">    dx, dy = b[0] - a[0], b[1] - a[1]</span>
+<span class="ln">    return c * dx + s * dy, -s * dx + c * dy, math.atan2(math.sin(b[2] - a[2]), math.cos(b[2] - a[2]))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main():</span>
+<span class="ln">    rng, segs = np.random.default_rng(42), segmentos()</span>
+<span class="ln">    A = (1.5, 3.8, 0.0)</span>
+<span class="ln">    barrido_a = lidar(A, segs, rng)</span>
+<span class="ln">    Q = puntos(A, barrido_a)</span>
+<span class="ln">    print("desplazamiento verdadero -&gt; ICP (x, y, giro) y residuo")</span>
+<span class="ln">    for dx, dy, giro in [(0.2, 0.1, 5), (0.5, -0.4, 20), (0.8, 0.5, 40), (1.0, 0.2, 80), (0.5, 0.5, 120)]:</span>
+<span class="ln">        B = (A[0] + dx, A[1] + dy, math.radians(giro))</span>
+<span class="ln">        P = puntos(B, lidar(B, segs, rng))</span>
+<span class="ln">        verdad = pose_relativa(A, B)</span>
+<span class="ln">        R, t, res, n, it = icp(P, Q)</span>
+<span class="ln">        est = (t[0], t[1], math.degrees(math.atan2(R[1, 0], R[0, 0])))</span>
+<span class="ln">        err = math.hypot(est[0] - verdad[0], est[1] - verdad[1])</span>
+<span class="ln">        err_giro = abs(est[2] - math.degrees(verdad[2]))</span>
+<span class="ln">        estado = f"error {err * 100:5.1f} cm y {err_giro:4.1f}°: " + ("bien" if err &lt; 0.10 and err_giro &lt; 2 else "FALLÓ")</span>
+<span class="ln">        print(f"  ({verdad[0]:+.2f} {verdad[1]:+.2f} {math.degrees(verdad[2]):+6.1f}°) -&gt; "</span>
+<span class="ln">              f"({est[0]:+.2f} {est[1]:+.2f} {est[2]:+6.1f}°)  residuo {res * 100:5.1f} cm, "</span>
+<span class="ln">              f"{n:3d} pares, {it:2d} iter.  {estado}")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 77 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python icp.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia la lista de desplazamientos al final de <code>main</code> (por ejemplo, <code>(0.5, 0.0, 60)</code>) o <code>max_dist</code> de 0,5 a 0,2 y mira qué cambia.</span></li></ol><p><b>Qué observar:</b> el script imprime cinco pares de barridos con desplazamientos crecientes. Los tres primeros (hasta 40° de giro) se recuperan con 0,3 a 3,7 cm de error y menos de 1°; los dos últimos (80° y 120°) fallan por más de un metro y casi 100° de giro: ICP cayó en un mínimo local, con un residuo de 17 a 23 cm contra 3 a 7 cm. Fíjate también en que el residuo de un alineamiento correcto no es cero (3 a 7 cm): dos barridos desde poses distintas no muestrean los mismos puntos de la pared.</p></div></section>
+<section><h2>SLAM con grafos de poses y optimización por mínimos cuadrados</h2><div class="analogia"><b>Imagínalo así</b><p>Colocas clavos en una pared: uno por cada lugar donde estuvo la aspiradora. Entre cada par de clavos consecutivos amarras un resorte cuya longitud de reposo es lo que dijo la odometría. Los resortes tiran de los clavos hasta un equilibrio en el que cada uno queda casi donde dijo la odometría. Un día la aspiradora reconoce que el último clavo debería estar sobre el primero y amarras entre ellos un resorte nuevo, de longitud cero. De golpe todos los clavos se reacomodan: el error se reparte por toda la cadena. Esa pared de clavos y resortes es un <b>grafo de poses</b>.</p></div><div class="prose"><p>Un <b>grafo de poses</b> (<i>pose graph</i>) tiene un <b>nodo</b> (<i>node</i>) por cada pose del robot <span class="math">x_i = (x, y, \theta)</span> en que se dejó un barrido (aquí, uno por segundo: 85 nodos en la vuelta de la casa) y una <b>arista</b> (<i>edge</i>) por cada medición de la pose relativa entre dos nodos: la odometría une consecutivos, y ICP o el cierre de lazo unen los lejanos. Una arista <span class="math">(i, j)</span> trae la pose relativa medida <span class="math">z_{ij}</span> y su <b>información</b> <span class="math">\Omega_{ij}</span> (<i>information matrix</i>, matriz de información: la inversa de su covarianza, cuanto más confiable la medición, más rígido el resorte). El <b>error</b> de la arista es cuánto difiere lo que dicen los nodos de lo que dice la medición:</p><div class="math-display">e_{ij}(x) = \big[\, Z_{ij}^{-1}\,\big(X_i^{-1} X_j\big)\,\big]_{(x,\,y,\,\theta)}</div><p>donde <span class="math">X</span> y <span class="math">Z</span> son las matrices homogéneas del <a href="02-posiciones-y-giros.html">capítulo 2</a> y <span class="math">X_i^{-1}X_j</span> es la pose del nodo <span class="math">j</span> vista desde el <span class="math">i</span>. El problema es un <b>problema de mínimos cuadrados</b> (<i>least squares</i>):</p><div class="math-display">x^* = \arg\min_x \sum_{(i,j)} e_{ij}(x)^\top\, \Omega_{ij}\, e_{ij}(x)</div><p>No tiene solución cerrada (las poses entran con senos y cosenos), así que se resuelve con <b>Gauss-Newton</b>: se linealiza el error alrededor de la estimación actual, <span class="math">e_{ij}(x + \Delta x) \approx e_{ij} + J_{ij}\Delta x</span>; al derivar la suma e igualar a cero se obtiene el sistema normal</p><div class="math-display">\Big(\sum J_{ij}^\top \Omega_{ij} J_{ij}\Big)\,\Delta x = -\sum J_{ij}^\top \Omega_{ij}\, e_{ij}, \qquad x \leftarrow x + \Delta x</div><p>Con <span class="math">e_t = R_{ij}^\top\big(R_i^\top (t_j - t_i) - t_{ij}\big)</span> y <span class="math">e_\theta = \theta_j - \theta_i - \theta_{ij}</span>, el jacobiano de una arista solo tiene dos bloques de 3 × 3 distintos de cero:</p><div class="math-display">A_{ij} = \begin{pmatrix} -R_{ij}^\top R_i^\top &amp; R_{ij}^\top \dfrac{\partial R_i^\top}{\partial\theta_i}(t_j - t_i) \\ 0 &amp; -1 \end{pmatrix}, \qquad B_{ij} = \begin{pmatrix} R_{ij}^\top R_i^\top &amp; 0 \\ 0 &amp; 1 \end{pmatrix}</div><p>(en el laboratorio el jacobiano se calcula por diferencias finitas; con las fórmulas de arriba es lo mismo). Como cada arista toca solo dos nodos, la matriz del sistema es <b>rala</b> (<i>sparse</i>, casi todo ceros), y por eso las bibliotecas que resuelven grafos de miles de nodos en tiempo real (g2o, <i>general graph optimization</i>; GTSAM, <i>Georgia Tech Smoothing And Mapping</i>; Ceres) la factorizan con métodos para matrices ralas. Falta una cosa: el sistema no tiene solución única, porque desplazar o girar <b>todo</b> el grafo no cambia ningún error. Se resuelve <b>anclando</b> el primer nodo, que es el origen del mapa.</p><p>Un caso de juguete en una dimensión (donde las poses son un solo número) muestra el reparto. La aspiradora da tres pasos de 1,0 m medidos por la odometría y, además, un cierre de lazo dice que el último nodo está a 2,7 m del primero. Las cuatro mediciones tienen el mismo peso. Se minimiza <span class="math">\sum_{i=1}^{3}(d_i - 1)^2 + (d_1 + d_2 + d_3 - 2{,}7)^2</span> y, por simetría, <span class="math">d_i = d</span> con <span class="math">6(d - 1) + 6(3d - 2{,}7) = 0</span>, es decir <span class="math">d = 0{,}925</span> m. Los 0,3 m de desacuerdo se repartieron entre los resortes: 0,075 m por cada paso y 0,075 m del cierre. Si el cierre fuese cien veces más rígido (<span class="math">\Omega</span> cien veces mayor), ganaría casi por completo: <span class="math">d = 0{,}900</span> y el último nodo en 2,70 m.</p></div><figure class="fig fig-esquema" id="10-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="Grafo de poses y cierre de lazo en la vuelta de la casa. Arriba, antes del cierre: la cadena de nodos de la odometría se separa de la trayectoria verdadera y el último nodo queda lejos del primero aunque la aspiradora volvió a la base. Se agrega una arista de cierre entre el último y el primero, medida con ICP. Abajo, después de optimizar por mínimos cuadrados el error se reparte a lo largo de toda la cadena y el último nodo coincide con el primero." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f10diagrama6-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f10diagrama6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f10diagrama6-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f10diagrama6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL GRAFO DE POSES: LA ARISTA DE CIERRE REPARTE EL ERROR EN TODA LA VUELTA</text>
+<text x="150" y="60" class="t t-b" text-anchor="middle">Antes: la odometría sola</text>
+<path d="M150.0 88.0L192.7 93.4L228.0 108.5L249.9 130.8L254.4 156.5L240.9 181.0L211.7 200.2L171.8 210.6L128.2 210.6L88.3 200.2L59.1 181.0L45.6 156.5L50.1 130.8L72.0 108.5L107.3 93.4L150.0 88.0" class="ln" style="stroke:var(--accent);stroke-width:1.4;stroke-dasharray:4 4;fill:none"/>
+<path d="M150.0 88.0L198.7 95.4L239.8 112.5L267.3 136.8L277.3 164.5L268.9 191.0L244.4 212.2L208.8 224.6L169.0 226.6L132.6 218.2L106.4 201.0L95.5 178.5L102.4 154.8L126.3 134.5L163.5 121.4L208.0 118.0" class="ln" style="stroke:var(--muted);stroke-width:2;fill:none"/>
+<circle cx="150.0" cy="88.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="198.7" cy="95.4" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="239.8" cy="112.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="267.3" cy="136.8" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="277.3" cy="164.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="268.9" cy="191.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="244.4" cy="212.2" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="208.8" cy="224.6" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="169.0" cy="226.6" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="132.6" cy="218.2" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="106.4" cy="201.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="95.5" cy="178.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="102.4" cy="154.8" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="126.3" cy="134.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="163.5" cy="121.4" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="208.0" cy="118.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="150.0" cy="88.0" r="6" style="fill:var(--accent);stroke:none"/>
+<circle cx="208.0" cy="118.0" r="6" style="fill:var(--warm);stroke:none"/>
+<text x="150" y="262" class="t t-s t-m" text-anchor="middle">nodo 0 (base) y nodo N: deberían coincidir</text>
+<text x="150" y="278" class="t t-s t-m" text-anchor="middle">(en el laboratorio, 1,20 m de distancia)</text>
+<text x="430" y="60" class="t t-b" text-anchor="middle">El cierre de lazo</text>
+<path d="M430.0 88.0L472.7 93.4L508.0 108.5L529.9 130.8L534.4 156.5L520.9 181.0L491.7 200.2L451.8 210.6L408.2 210.6L368.3 200.2L339.1 181.0L325.6 156.5L330.1 130.8L352.0 108.5L387.3 93.4L430.0 88.0" class="ln" style="stroke:var(--accent);stroke-width:1.4;stroke-dasharray:4 4;fill:none"/>
+<path d="M430.0 88.0L478.7 95.4L519.8 112.5L547.3 136.8L557.3 164.5L548.9 191.0L524.4 212.2L488.8 224.6L449.0 226.6L412.6 218.2L386.4 201.0L375.5 178.5L382.4 154.8L406.3 134.5L443.5 121.4L488.0 118.0" class="ln" style="stroke:var(--muted);stroke-width:2;fill:none"/>
+<circle cx="430.0" cy="88.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="478.7" cy="95.4" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="519.8" cy="112.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="547.3" cy="136.8" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="557.3" cy="164.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="548.9" cy="191.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="524.4" cy="212.2" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="488.8" cy="224.6" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="449.0" cy="226.6" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="412.6" cy="218.2" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="386.4" cy="201.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="375.5" cy="178.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="382.4" cy="154.8" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="406.3" cy="134.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="443.5" cy="121.4" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="488.0" cy="118.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="430.0" cy="88.0" r="6" style="fill:var(--accent);stroke:none"/>
+<circle cx="488.0" cy="118.0" r="6" style="fill:var(--warm);stroke:none"/>
+<path d="M430.0 88.0L488.0 118.0" class="ln" style="stroke:var(--good);stroke-width:3.2"/>
+<text x="430" y="262" class="t t-s t-m" text-anchor="middle">ICP dice: «este lugar ya lo vi»</text>
+<text x="430" y="278" class="t t-s t-m" text-anchor="middle">arista nueva: z₀,N ≈ (0, 0, 0)</text>
+<text x="710" y="60" class="t t-b" text-anchor="middle">Después: grafo optimizado</text>
+<path d="M710.0 88.0L752.7 93.4L788.0 108.5L809.9 130.8L814.4 156.5L800.9 181.0L771.7 200.2L731.8 210.6L688.2 210.6L648.3 200.2L619.1 181.0L605.6 156.5L610.1 130.8L632.0 108.5L667.3 93.4L710.0 88.0" class="ln" style="stroke:var(--accent);stroke-width:1.4;stroke-dasharray:4 4;fill:none"/>
+<path d="M710.0 88.0L752.7 93.4L788.0 108.5L809.9 130.8L814.4 156.5L800.9 181.0L771.7 200.2L731.8 210.6L688.2 210.6L648.3 200.2L619.1 181.0L605.6 156.5L610.1 130.8L632.0 108.5L667.3 93.4L710.0 88.0" class="ln" style="stroke:var(--muted);stroke-width:2;fill:none"/>
+<circle cx="710.0" cy="88.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="752.7" cy="93.4" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="788.0" cy="108.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="809.9" cy="130.8" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="814.4" cy="156.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="800.9" cy="181.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="771.7" cy="200.2" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="731.8" cy="210.6" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="688.2" cy="210.6" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="648.3" cy="200.2" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="619.1" cy="181.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="605.6" cy="156.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="610.1" cy="130.8" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="632.0" cy="108.5" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="667.3" cy="93.4" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="710.0" cy="88.0" r="4" style="fill:var(--card);stroke:var(--muted);stroke-width:1.6"/>
+<circle cx="710.0" cy="88.0" r="6" style="fill:var(--accent);stroke:none"/>
+<circle cx="710.0" cy="88.0" r="6" style="fill:var(--warm);stroke:none"/>
+<text x="710" y="262" class="t t-s t-m" text-anchor="middle">el error se reparte en toda la cadena</text>
+<text x="710" y="278" class="t t-s t-m" text-anchor="middle">(ATE 0,502 m → 0,019 m)</text>
+<path d="M262 150L296 150" class="ln" style="stroke-width:2" marker-end="url(#f10diagrama6-m)"/>
+<path d="M542 150L576 150" class="ln" style="stroke-width:2" marker-end="url(#f10diagrama6-m)"/>
+<rect x="40" y="310" width="780" height="96" rx="8" class="caja"/>
+<text x="60" y="334" class="t t-s t-mono t-b" text-anchor="start">minimizar   F(x) = Σ eᵢⱼᵀ Ωᵢⱼ eᵢⱼ ,   eᵢⱼ = Zᵢⱼ⁻¹ ( Xᵢ⁻¹ Xⱼ )  en (x, y, θ)</text>
+<text x="60" y="356" class="t t-s" text-anchor="start">cada arista (odometría o cierre) es un resorte de rigidez Ω = 1/σ².  Gauss-Newton: (ΣJᵀΩJ) Δx = −ΣJᵀΩe</text>
+<text x="60" y="376" class="t t-s" text-anchor="start">el nodo 0 se ancla (el mapa necesita un origen); la solución cambia todos los demás nodos a la vez.</text>
+<text x="60" y="396" class="t t-s t-m" text-anchor="start">Punteada: el recorrido verdadero. Línea gris: el que cree la aspiradora.</text>
+</svg></div><figcaption><b>El grafo de poses y la arista de cierre.</b> Izquierda: la odometría deriva y el último nodo (naranja) queda lejos del primero (azul). Centro: ICP reconoce el lugar y agrega una arista de cierre (verde). Derecha: tras optimizar, el error se reparte por toda la cadena. Abajo, la función que se minimiza y el sistema de Gauss-Newton.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Optimiza un grafo de poses con SciPy y cierra una vuelta cuadrada</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno activado y SciPy. Este script no usa la casa: simula una vuelta cuadrada de 2 m de lado.</p><ol class="steps"><li><span>Guarda este script como <code>grafo.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""grafo.py: SLAM con un grafo de poses y mínimos cuadrados (SciPy), con una vuelta cuadrada de 2 m de lado.</span>
+<span class="ln"></span>
+<span class="ln">La aspiradora da una vuelta, su odometría deriva y, al volver al punto de partida, un cierre de lazo (que en el</span>
+<span class="ln">capítulo sale de ICP) agrega una arista entre el último nodo y el primero. Minimiza la suma de errores de</span>
+<span class="ln">todas las aristas con scipy.optimize.least_squares. Uso:  python grafo.py   (escribe grafo.png)</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln">from scipy.optimize import least_squares</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def ang(a):</span>
+<span class="ln">    return math.atan2(math.sin(a), math.cos(a))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def componer(a, b):</span>
+<span class="ln">    c, s = math.cos(a[2]), math.sin(a[2])</span>
+<span class="ln">    return np.array([a[0] + c * b[0] - s * b[1], a[1] + s * b[0] + c * b[1], ang(a[2] + b[2])])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def relativa(a, b):</span>
+<span class="ln">    """a⁻¹ ∘ b: la pose de b vista desde a."""</span>
+<span class="ln">    c, s = math.cos(a[2]), math.sin(a[2])</span>
+<span class="ln">    dx, dy = b[0] - a[0], b[1] - a[1]</span>
+<span class="ln">    return np.array([c * dx + s * dy, -s * dx + c * dy, ang(b[2] - a[2])])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def vuelta_cuadrada(rng, lado=2.0, paso=0.2):</span>
+<span class="ln">    """Poses verdaderas de la vuelta y las poses relativas que mide la odometría (con ruido y sesgo de giro)."""</span>
+<span class="ln">    n_lado = round(lado / paso)</span>
+<span class="ln">    verdad, rel_odo = [np.array([0.0, 0.0, 0.0])], []</span>
+<span class="ln">    for _ in range(4):</span>
+<span class="ln">        for i in range(n_lado):</span>
+<span class="ln">            giro = math.pi / 2 if i == n_lado - 1 else 0.0               # gira 90° al final de cada lado</span>
+<span class="ln">            mov = np.array([paso, 0.0, giro])</span>
+<span class="ln">            verdad.append(componer(verdad[-1], mov))</span>
+<span class="ln">            ruido = np.array([rng.normal(0, 0.01), rng.normal(0, 0.01), rng.normal(0, 0.01) + math.radians(0.7)])</span>
+<span class="ln">            rel_odo.append(mov + ruido)</span>
+<span class="ln">    return verdad, rel_odo</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def residuos(v, aristas, x0):</span>
+<span class="ln">    X = np.vstack([x0, v.reshape(-1, 3)])                        # el nodo 0 queda fijo (el origen del mapa)</span>
+<span class="ln">    r = []</span>
+<span class="ln">    for i, j, z, sigma in aristas:</span>
+<span class="ln">        e = relativa(z, relativa(X[i], X[j]))                    # Z⁻¹ (Xᵢ⁻¹ Xⱼ): vale 0 si la arista se cumple</span>
+<span class="ln">        r.extend(e / sigma)</span>
+<span class="ln">    return np.array(r)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def main():</span>
+<span class="ln">    import matplotlib</span>
+<span class="ln">    matplotlib.use("Agg")</span>
+<span class="ln">    import matplotlib.pyplot as plt</span>
+<span class="ln"></span>
+<span class="ln">    rng = np.random.default_rng(42)</span>
+<span class="ln">    verdad, rel_odo = vuelta_cuadrada(rng)</span>
+<span class="ln">    n = len(verdad)</span>
+<span class="ln">    X0 = [verdad[0]]</span>
+<span class="ln">    for z in rel_odo:                                            # la odometría sola: componer paso a paso</span>
+<span class="ln">        X0.append(componer(X0[-1], z))</span>
+<span class="ln">    X0 = np.array(X0)</span>
+<span class="ln">    sigma_odo = np.array([0.02, 0.02, 0.02])</span>
+<span class="ln">    aristas = [(i, i + 1, rel_odo[i], sigma_odo) for i in range(n - 1)]</span>
+<span class="ln">    aristas.append((0, n - 1, np.array([0.0, 0.0, 0.0]), np.array([0.01, 0.01, 0.005])))   # el cierre: «aquí ya estuve»</span>
+<span class="ln"></span>
+<span class="ln">    sol = least_squares(residuos, X0[1:].ravel(), args=(aristas, X0[0]))</span>
+<span class="ln">    X1 = np.vstack([X0[0], sol.x.reshape(-1, 3)])</span>
+<span class="ln"></span>
+<span class="ln">    def ate(X):</span>
+<span class="ln">        return math.sqrt(np.mean(np.sum((X[:, :2] - np.array(verdad)[:, :2]) ** 2, axis=1)))</span>
+<span class="ln"></span>
+<span class="ln">    print(f"{n} nodos, {len(aristas)} aristas")</span>
+<span class="ln">    print(f"Distancia entre el último nodo y el primero (deben coincidir): {np.hypot(*X0[-1][:2]):.2f} m con la odometría, "</span>
+<span class="ln">          f"{np.hypot(*X1[-1][:2]):.2f} m con el grafo")</span>
+<span class="ln">    print(f"Error de posición medio de los nodos: {ate(X0):.3f} m antes, {ate(X1):.3f} m después "</span>
+<span class="ln">          f"({sol.nfev} evaluaciones, costo {2 * sol.cost:.1f})")</span>
+<span class="ln"></span>
+<span class="ln">    V = np.array(verdad)</span>
+<span class="ln">    fig, ax = plt.subplots(figsize=(5.5, 5.5))</span>
+<span class="ln">    ax.plot(V[:, 0], V[:, 1], "k--", label="verdad")</span>
+<span class="ln">    ax.plot(X0[:, 0], X0[:, 1], "o-", ms=3, color="#d1495b", label="odometría sola")</span>
+<span class="ln">    ax.plot(X1[:, 0], X1[:, 1], "o-", ms=3, color="#2a6fdb", label="grafo optimizado")</span>
+<span class="ln">    ax.set_aspect("equal")</span>
+<span class="ln">    ax.legend()</span>
+<span class="ln">    fig.savefig("grafo.png", dpi=110, bbox_inches="tight")</span>
+<span class="ln">    print("Listo: grafo.png")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    main()</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 92 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python grafo.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>grafo.png</code>. Cambia el sesgo de giro por paso (<code>math.radians(0.7)</code>) a <code>0.0</code> y a <code>1.5</code>, o las desviaciones de la arista de cierre (<code>0.01, 0.01, 0.005</code>) a <code>0.5, 0.5, 0.25</code>, y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> el script imprime 41 nodos y 41 aristas, y que el último nodo estaba a 0,65 m del primero con la odometría y a 0,00 m con el grafo; el error de posición medio baja de 0,343 a 0,021 m. En <code>grafo.png</code> la línea roja (odometría) no cierra el cuadrado y la azul (grafo) coincide con la punteada (verdad). Con sesgo <code>0.0</code> la odometría casi no deriva (0,025 m de error medio) y el grafo casi no tiene qué corregir (0,021 m); con <code>1.5</code> la odometría termina a 1,27 m del primer nodo (0,689 m de error medio) y el grafo la deja en 0,021 m. Con las desviaciones del cierre en <code>0.5, 0.5, 0.25</code> la arista es tan blanda que el error medio solo baja de 0,343 a 0,250 m, igual que el cierre con σ = 20 cm del laboratorio.</p></div></section>
+<section><h2>El cierre de lazo: reconocer un lugar ya visitado</h2><div class="analogia"><b>Imagínalo así</b><p>Caminas por un bosque sin brújula, contando pasos, y tu cuenta se desvía poco a poco. Pero de pronto reconoces el árbol retorcido junto al que pasaste hace una hora. En ese instante sabes algo que ninguna cuenta de pasos te daba: «estoy exactamente donde estuve». No solo corriges tu posición actual: entiendes que todo el recorrido intermedio estaba un poco torcido y lo puedes enderezar.</p></div><div class="prose"><p>La odometría acumula error sin límite: cada paso agrega un poco y nada lo compensa. Un <b>cierre de lazo</b> (<i>loop closure</i>) es el momento en que el robot reconoce que está en un lugar donde ya estuvo; es la única información que <b>acota</b> el error, porque conecta dos nodos lejanos en el tiempo con una medición independiente de la deriva. Tiene dos partes:</p><ol class="steps"><li><span><b>Detectar el lugar.</b> Hay que proponer candidatos: nodos viejos cuya pose estimada esté cerca de la actual (así se hace en el laboratorio: el último barrido contra el primero) o, sin depender de la odometría, un descriptor del barrido o de la imagen que se compare con una base de lugares vistos (en cámara, el tema es de <a href="https://aaramirez.github.io/vision-por-computador/06-reconstruccion-3d.html" target="_blank" rel="noopener">Visión por computador</a>; con lidar, métodos como el <i>scan matching</i> con búsqueda amplia que usa Cartographer).</span></li><li><span><b>Medir la diferencia.</b> ICP entre los dos barridos da la pose relativa <span class="math">z_{0,N}</span>, con una información <span class="math">\Omega</span> alta, y se agrega al grafo como una arista más.</span></li></ol><p>Un cierre <b>falso</b> es peor que ninguno. Si dos pasillos iguales se confunden (<i>perceptual aliasing</i>, confusión perceptual), la arista equivocada dobla el mapa sobre sí mismo y la optimización lo deja torcido sin remedio. Por eso un sistema serio verifica el candidato (el residuo de ICP y el número de pares deben ser buenos, como en la práctica) y los respaldos modernos usan funciones de pérdida robustas que aceptan que alguna arista esté mal.</p></div><div class="lab" id="10-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Cierre de lazo: da una vuelta completa, activa el cierre y mira cómo el grafo de poses corrige el mapa torcido</h3></div><p class="hint">Con la semilla 42 la aspiradora da la vuelta sala, dormitorio, sala, cocina, sala (la del capítulo 8: la puerta entre el dormitorio y la cocina no se cruza), con la odometría de ruedas con ruido de 1 % y una rueda derecha 0,3 % más ancha de lo supuesto. El laboratorio abre con la vuelta ya recorrida (85 nodos, uno por segundo): la odometría cree que terminó a 1,20 m de la base y torcida 16,9°, y el mapa tiene paredes dobles (el error medio de los puntos del lidar contra la pared real es de 18,3 cm). Pulsa «Cerrar el lazo»: ICP entre el último barrido y el primero (43 iteraciones, 340 pares, residuo de 2,1 cm) dice que la base está a (0,000; −0,001) m y −0,01° del primer nodo; el grafo se optimiza con Gauss-Newton (la suma de errores al cuadrado baja de 4.470 a 3,51 en el primer paso y a 2,62 en el segundo, y ya no cambia) y el mapa se endereza: el error cuadrático medio de las 85 poses baja de 0,502 a 0,019 m y el de los puntos del mapa, de 18,3 a 1,9 cm. Baja la confianza en el cierre a σ = 20 cm: el error de las poses solo baja a 0,073 m, porque una arista blanda no vence a la cadena. Sube la diferencia entre ruedas a 0,45 %: la odometría llega a 1,73 m de error en la base (error medio 0,736 m) y el cierre todavía funciona (0,020 m); con 0,5 %, ICP falla (residuo de 15,2 cm) y no se agrega ninguna arista. Sube el ruido aleatorio de las ruedas a 3 %: el cierre sigue corrigiendo (de 0,555 a 0,054 m), pero queda más error que con 1 % (0,019 m) y que sin ruido (0,005 m), porque el grafo repara la deriva y no el ruido de cada paso. Con la semilla 7, de 0,427 a 0,037 m.</p><style>
+[id="10-lab-2"] .r10l2-par{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="10-lab-2"] .r10l2-par figure{margin:0;display:grid;gap:4px}
+[id="10-lab-2"] .r10l2-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="10-lab-2"] .r10l2-par canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+[id="10-lab-2"] .r10l2-chk{display:flex;align-items:center;gap:6px;font:500 .84rem var(--f-display);color:var(--muted)}
+[id="10-lab-2"] .r10l2-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="10-lab-2"] .r10l2-sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+@media (max-width:700px){[id="10-lab-2"] .r10l2-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Ruido aleatorio de las ruedas (%) <output id="r10l2-sr-o">1,00</output><input id="r10l2-sr" type="range" min="0" max="3" step="0.25" value="1" aria-label="Ruido aleatorio relativo de cada rueda, en porcentaje"></label>
+  <label class="ctl">Diferencia de diámetro entre ruedas (%) <output id="r10l2-dd-o">0,30</output><input id="r10l2-dd" type="range" min="0" max="1" step="0.05" value="0.3" aria-label="Diferencia sistemática entre el diámetro real de la rueda derecha y el supuesto por la odometría, en porcentaje"></label>
+  <label class="ctl">Confianza en el cierre: σ (cm) <output id="r10l2-sc-o">2</output><input id="r10l2-sc" type="range" min="1" max="50" step="1" value="2" aria-label="Desviación que se le supone a la medición del cierre de lazo, en centímetros: menor es más confianza"></label>
+  <label class="ctl">Avance de la vuelta (nodo) <output id="r10l2-k-o">84</output><input id="r10l2-k" type="range" min="1" max="84" step="1" value="84" aria-label="Número de nodos del grafo que la aspiradora ya ha dejado"></label>
+</div>
+<div class="opciones">
+  <label class="r10l2-chk"><span><input type="checkbox" id="r10l2-gr" checked> Dibujar el grafo (nodos y aristas)</span></label>
+  <label class="r10l2-chk"><span><input type="checkbox" id="r10l2-tv"> Dibujar el recorrido verdadero (punteado)</span></label>
+  <label class="r10l2-chk"><span><input type="checkbox" id="r10l2-fan" checked> Después del cierre, dejar el mapa torcido como sombra</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r10l2-play" class="primary" aria-pressed="false">Iniciar vuelta</button>
+  <button type="button" id="r10l2-cerrar">Cerrar el lazo</button>
+  <button type="button" id="r10l2-deshacer">Deshacer el cierre</button>
+  <button type="button" id="r10l2-reset">Reiniciar</button>
+  <button type="button" id="r10l2-otra">Otra semilla</button>
+</div>
+<div class="r10l2-par">
+  <figure><canvas id="r10l2-c" width="640" height="480" role="img" aria-label="La casa verdadera en gris, los puntos del lidar colocados donde la odometría cree que estaba el robot (mapa torcido, doble pared) y, tras cerrar el lazo, colocados con las poses corregidas por el grafo"></canvas><figcaption>Puntos del lidar de cada nodo, puestos con la pose que el robot cree tener</figcaption></figure>
+  <figure>
+    <canvas id="r10l2-g" width="320" height="240" role="img" aria-label="Gráfica del error de posición de cada nodo del grafo respecto del recorrido verdadero, antes y después del cierre de lazo"></canvas>
+    <figcaption>Error de posición de cada nodo (m): odometría sola y, tras el cierre, el grafo optimizado</figcaption>
+    <div class="r10l2-ley" id="r10l2-ley"></div>
+  </figure>
+</div>
+<div class="readout texto" id="r10l2-out" aria-live="polite"><span>Cargando…</span></div></div><div class="prose"><p>El laboratorio hace honor a la deriva de verdad: los errores vienen de dos fuentes distintas, el ruido aleatorio (cada rueda mide con un error relativo) y el <b>sesgo</b> (la rueda derecha tiene un diámetro algo diferente del que cree la odometría). El primero se promedia solo; el segundo se acumula siempre en el mismo sentido, y es el que tuerce el mapa. Una vez cerrado el lazo, el grafo puede dividir esa deriva entre todos los nodos de la vuelta, no solo corregir el último.</p></div></section>
+<section><h2>SLAM visual en una línea (en Visión por computador)</h2><div class="prose"><p>Cuando el sensor es una cámara en lugar de un lidar, el mismo esquema (frente que extrae y empareja, retaguardia que optimiza un grafo, cierre de lazo por reconocimiento de lugar) se llama <b>SLAM visual</b> (<i>visual SLAM</i>). ORB-SLAM (Mur-Artal, Montiel y Tardós, 2015) es el ejemplo más citado. Cómo se emparejan los puntos de dos imágenes, cómo se triangulan y cómo se ajustan los haces de rayos (<i>bundle adjustment</i>) se explica en <a href="https://aaramirez.github.io/vision-por-computador/06-reconstruccion-3d.html" target="_blank" rel="noopener">Visión por computador, cap. 6</a>; aquí solo importa que, desde la retaguardia, es el mismo problema de mínimos cuadrados.</p></div><div class="caso"><b>Un caso real</b><p><b>Mapear una bodega que se parece demasiado a sí misma.</b> Un operador logístico de la región mapea con lidar los pasillos de una bodega para sus robots de transporte, con una pila de navegación de ROS 2 (<i>Robot Operating System</i>, el sistema que se verá en el <a href="12-ros-y-robots-reales.html">capítulo 12</a>) y un SLAM de grafos de poses. Cada pasillo mide lo mismo y tiene estantes idénticos, y ahí está el problema: el mapa sale bien en tramos cortos, pero en los pasillos largos la deriva se acumula y, cuando el robot cruza un pasillo paralelo, el sistema propone un cierre de lazo con el pasillo equivocado. Lo que se hace es medir el costo de equivocarse: se exige que el alineamiento tenga un residuo bajo y que el candidato sea consistente con la pose estimada, se marcan unos pocos puntos distintivos (una columna, un puesto de carga) y, cuando el mapa final se valida, se recorre con un robot más y se compara con el plano del edificio. Un mapa torcido 30 cm es suficiente para que un robot choque con un estante, de modo que el control de calidad del mapa importa tanto como el algoritmo.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p><b>Localizar y mapear a la vez</b> es posible porque las mediciones se cuentan como <b>restricciones entre poses</b>. La <b>rejilla de ocupación</b> reduce el mapa a una suma de log-odds por celda, con incrementos fijos (+0,85 y −0,41) y un recorte que permite olvidar; <b>ICP</b> alinea dos barridos con vecinos más cercanos y una SVD; y el <b>grafo de poses</b> pone todas las poses y todas las mediciones en una sola función de mínimos cuadrados. La odometría acumula error sin límite, el cierre de lazo (reconocer un lugar ya visitado) agrega una arista que lo acota, y el grafo reparte ese error por toda la vuelta. <b>El error se acumula hasta que reconocer un lugar conocido lo reparte.</b></p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Una celda recibe un impacto y dos rayos que pasan, con el modelo +0,85 y −0,41. ¿Cuánto vale su log-odds y qué probabilidad de ocupada es?</summary><p><span class="math">l = 0{,}85 - 0{,}82 = +0{,}03</span>, así que <span class="math">p = 1/(1 + e^{-0{,}03}) = 0{,}507</span>: casi indecisa, apenas ocupada. Dos impactos y un pase darían <span class="math">+1{,}29</span> y <span class="math">p = 0{,}78</span>.</p></details><details><summary>Una celda está en el límite <span class="math">+5</span>. ¿Cuántas lecturas libres seguidas la vuelven libre con el límite ±5, y por qué conviene recortar?</summary><p><span class="math">5 - 0{,}405\,n &lt; 0</span> cuando <span class="math">n &gt; 12{,}3</span>: 13 lecturas. Se recorta para que la celda pueda cambiar de opinión (una silla que se movió); sin recorte, la celda de una pared vista 100 veces necesitaría más de 200 lecturas libres.</p></details><details><summary>Un EKF-SLAM tiene 200 marcas. ¿Cuántas entradas tiene la covarianza y qué pasa con el costo si se duplican las marcas?</summary><p>El estado tiene <span class="math">3 + 2\cdot 200 = 403</span> números y <span class="math">\Sigma</span> tiene <span class="math">403^2 = 162.409</span> entradas. Con 400 marcas el estado es de 803 y <span class="math">\Sigma</span> de 644.809: el costo se multiplica por unas cuatro (cuadrático).</p></details><details><summary>¿Por qué ICP necesita una suposición inicial cercana?</summary><p>Porque el emparejamiento por vecino más cercano solo es correcto cuando las nubes ya están casi alineadas; si no, la mayoría de los pares son falsos y el alineamiento converge a un mínimo local. La odometría da esa suposición, y por eso falla con deriva grande.</p></details><details><summary>En el grafo de una dimensión del texto, ¿qué pasa con los pasos si el cierre de lazo mide 2,7 m con un peso nueve veces mayor que cada paso de odometría?</summary><p>Se minimiza <span class="math">\sum (d_i - 1)^2 + 9(\sum d_i - 2{,}7)^2</span>; con <span class="math">d_i = d</span>, <span class="math">6(d - 1) + 54(3d - 2{,}7) = 0</span> da <span class="math">d = 151{,}8/168 = 0{,}904</span>, y el último nodo queda en 2,71 m, casi donde dice el cierre. La arista rígida gana.</p></details><details><summary>¿Por qué hay que anclar un nodo del grafo y qué ocurre si no se hace?</summary><p>Porque trasladar o girar todo el grafo no cambia ningún error de ninguna arista: hay infinitas soluciones y el sistema normal es singular. El nodo anclado fija el origen del mapa.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Por qué la factorización de Cholesky de una matriz rala depende del orden en que se eliminan las variables, y qué es el relleno (<i>fill-in</i>) que algoritmos como AMD intentan evitar en un grafo de miles de nodos?<small>Pista: busca «sparse Cholesky fill-in AMD ordering SLAM».</small></li><li>¿Qué diferencia hay entre ICP punto a punto, punto a línea, Generalized ICP y NDT, y cuándo conviene cada uno con un lidar de interior?</li><li>Cartographer busca el alineamiento de un barrido nuevo con una búsqueda <i>branch and bound</i> sobre rejillas de varias resoluciones. ¿Cómo evita probar todas las poses de la ventana de búsqueda?<small>Pista: busca «Real-time loop closure in 2D LIDAR SLAM Hess».</small></li><li>¿Cómo decide un optimizador con restricciones conmutables (<i>switchable constraints</i>, de Sünderhauf y Protzel) que un cierre de lazo es falso y lo apaga, y en qué se parece a RANSAC?<small>Pista: busca «switchable constraints Sünderhauf Protzel»</small></li><li>¿Qué es un grafo de factores y qué hace iSAM2 para actualizar la solución con cada nodo nuevo sin resolver todo otra vez?<small>Pista: busca «GTSAM iSAM2 Bayes tree».</small></li><li>¿Cómo se representa un mapa de ocupación en 3D (OctoMap, voxel hashing) y qué cambia con el costo de memoria?</li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://openlibrary.org/isbn/9780262201629" target="_blank" rel="noopener">Thrun, Burgard y Fox, <i>Probabilistic Robotics</i> (MIT Press, 2005) <small>la ficha del libro de referencia: rejillas de ocupación (cap. 9), EKF-SLAM (cap. 10), FastSLAM y GraphSLAM, en inglés</small></a><a class="vid" href="http://ais.informatik.uni-freiburg.de/publications/papers/grisetti10titsmag.pdf" target="_blank" rel="noopener">Grisetti, Kümmerle, Stachniss y Burgard, «A Tutorial on Graph-Based SLAM» (2010) <small>la deducción del jacobiano y del sistema normal de este capítulo, paso a paso, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/1606.05830" target="_blank" rel="noopener">Cadena y colaboradores, «Past, Present, and Future of Simultaneous Localization And Mapping» (2016) <small>un panorama del área, del frente a la retaguardia, en inglés</small></a><a class="vid" href="https://gtsam.org/tutorials/intro.html" target="_blank" rel="noopener">Tutorial de GTSAM: grafos de factores <small>los grafos de factores y la optimización, con código, en inglés</small></a><a class="vid" href="https://www.open3d.org/docs/release/tutorial/pipelines/icp_registration.html" target="_blank" rel="noopener">Tutorial de ICP de Open3D <small>ICP punto a punto y punto a plano con código, en inglés (el artículo original es Besl y McKay, <i>A Method for Registration of 3-D Shapes</i>, 1992)</small></a><a class="vid" href="https://github.com/SteveMacenski/slam_toolbox" target="_blank" rel="noopener">slam_toolbox <small>el SLAM de grafos de poses para ROS 2 que recomienda la documentación de Nav2, en inglés</small></a><a class="vid" href="https://google-cartographer.readthedocs.io/" target="_blank" rel="noopener">Cartographer <small>SLAM de lidar 2D y 3D con cierre de lazo por búsqueda en ramas y cotas, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="10-lab-1"]');
+  function $(id){return raiz.querySelector('#r10l1-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /* ====== Del núcleo común del curso (casa, aspiradora, lidar, uniciclo, ruta de la vuelta) ====== */
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+  // La casa: 8 x 6 m. Sala a la izquierda (x 0-5), dormitorio abajo a la derecha, cocina arriba a la derecha.
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [[0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+              [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6], [5, 3, 6.5, 3], [7.5, 3, 8, 3]],
+    muebles: { sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+               cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9] },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 }
+  };
+  const ROBOT = { radio: 0.17, rRueda: 0.035, eje: 0.23, vMax: 0.30, wMax: 2.0,
+                  lidar: { rayos: 360, hz: 5, rMin: 0.12, rMax: 6.0, sigma: 0.02 } };
+  const DT = 0.05;   // ciclo de control y de odometría a 20 Hz
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) { const [a, b, c, d] = CASA.muebles[k]; s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]); }
+    return s;
+  }
+  function rayo(x, y, th, segs) {
+    const dx = Math.cos(th), dy = Math.sin(th);
+    let mejor = Infinity;
+    for (const [x1, y1, x2, y2] of segs) {
+      const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - x) * ey - (y1 - y) * ex) / den, u = ((x1 - x) * dy - (y1 - y) * dx) / den;
+      if (t > 1e-9 && u >= 0 && u <= 1 && t < mejor) mejor = t;
+    }
+    return mejor;
+  }
+  // barrido: 360 distancias, el rayo i apunta a th + i grados; fuera de alcance devuelve rMax (lectura máxima)
+  function lidar(pose, segs, rnd, sigma) {
+    const L = ROBOT.lidar, r = new Array(L.rayos);
+    for (let i = 0; i < L.rayos; i++) {
+      let d = rayo(pose.x, pose.y, pose.th + (2 * Math.PI * i) / L.rayos, segs);
+      if (rnd) d += rnd.normal(sigma === undefined ? L.sigma : sigma);
+      r[i] = d > L.rMax || d < L.rMin ? L.rMax : d;
+    }
+    return r;
+  }
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+  // composición de poses (T_a * T_b) y su inversa; rel(a, b) = a^-1 * b
+  function comp(a, b) { const c = Math.cos(a.th), s = Math.sin(a.th); return { x: a.x + c * b.x - s * b.y, y: a.y + s * b.x + c * b.y, th: angulo(a.th + b.th) }; }
+  function inv(a) { const c = Math.cos(a.th), s = Math.sin(a.th); return { x: -(c * a.x + s * a.y), y: s * a.x - c * a.y, th: -a.th }; }
+  function rel(a, b) { return comp(inv(a), b); }
+  function aPix(x, y, e) { return [x * e, (CASA.alto - y) * e]; }
+  // La vuelta completa (la RUTA del capítulo 8): base -> sala -> dormitorio -> sala -> cocina -> sala -> base, siempre por las
+  // puertas de la sala (la puerta dormitorio-cocina no es transitable para el robot). Gira en el sitio y avanza recto a 0,30 m/s.
+  const RUTA = [[0.5, 0.3], [1.2, 0.7], [4.3, 0.7], [4.3, 1.3], [5.9, 1.3], [5.9, 1.7], [4.6, 1.7], [4.6, 4.3],
+                [6.4, 4.3], [6.4, 4.7], [4.6, 4.7], [4.0, 4.0], [1.0, 3.8], [0.5, 0.8], [0.5, 0.3]];
+  function comandos() {
+    const cmds = [];
+    let th = CASA.base.th;
+    function girar(objetivo) {
+      const d = angulo(objetivo - th), n = Math.ceil(Math.abs(d) / (ROBOT.wMax * DT));
+      for (let i = 0; i < n; i++) cmds.push([0, d / (n * DT)]);
+      th = objetivo;
+    }
+    for (let k = 1; k < RUTA.length; k++) {
+      const [x0, y0] = RUTA[k - 1], [x1, y1] = RUTA[k];
+      girar(Math.atan2(y1 - y0, x1 - x0));
+      const L = Math.hypot(x1 - x0, y1 - y0), n = Math.round(L / (ROBOT.vMax * DT));
+      for (let i = 0; i < n; i++) cmds.push([L / (n * DT), 0]);
+    }
+    girar(CASA.base.th);   // termina como empezó: sobre la base, mirando a +y
+    return cmds;
+  }
+
+  /* ====== Rejilla de ocupación en log-odds ====== */
+  // 80 x 60 celdas de la casa más un anillo de una celda de margen: la pared de afuera cae justo en el borde
+  // de la rejilla y sus impactos pueden caer a uno u otro lado. Celda (i, j) cubre x en [(i-1)·0,1; i·0,1).
+  const CELDA = 0.1, NX = 82, NY = 62;
+  // verdad: 1 si la celda (10 cm) tiene pared o mueble
+  function distSeg(px, py, s) {
+    const ex = s[2] - s[0], ey = s[3] - s[1], l2 = ex * ex + ey * ey;
+    let t = l2 ? ((px - s[0]) * ex + (py - s[1]) * ey) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - s[0] - t * ex, py - s[1] - t * ey);
+  }
+  // distancia de cada celda al obstáculo más cercano (0 dentro de un mueble): sirve para medir el mapa
+  function distanciaAObstaculo(segs) {
+    const g = new Float32Array(NX * NY);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const cx = (i - 0.5) * CELDA, cy = (j - 0.5) * CELDA;
+      let m = 99;
+      for (const k in CASA.muebles) { const q = CASA.muebles[k]; if (cx >= q[0] && cx <= q[2] && cy >= q[1] && cy <= q[3]) m = -1; }
+      for (const s of segs) if (m >= 0) m = Math.min(m, distSeg(cx, cy, s));
+      g[j * NX + i] = m;
+    }
+    return g;
+  }
+  const logit = (p) => Math.log(p / (1 - p));
+  // Un barrido con el modelo inverso del sensor: libres las celdas que cruza el rayo antes del impacto,
+  // ocupada la del impacto (la lectura máxima no deja ocupada ninguna). l <- clamp(l + incremento).
+  function actualizar(L, tocadas, pose, scan, lOcu, lLib, lim) {
+    const rMax = ROBOT.lidar.rMax;
+    for (let i = 0; i < scan.length; i++) {
+      const th = pose.th + (2 * Math.PI * i) / scan.length, c = Math.cos(th), s = Math.sin(th), d = scan[i];
+      const golpe = d < rMax - 1e-9;
+      const ci = (r) => Math.floor((pose.x + r * c) / CELDA) + 1, cj = (r) => Math.floor((pose.y + r * s) / CELDA) + 1;
+      const hi = golpe ? ci(d) : -1, hj = golpe ? cj(d) : -1;
+      let ult = -1;
+      for (let r = 0; r < d - 1e-9; r += 0.04) {
+        const a = ci(r), b = cj(r);
+        if (a < 0 || b < 0 || a >= NX || b >= NY) break;
+        const k = b * NX + a;
+        if (k === ult || (a === hi && b === hj)) continue;
+        ult = k; L[k] = Math.max(-lim, Math.min(lim, L[k] + lLib)); tocadas[k] = 1;
+      }
+      if (golpe && hi >= 0 && hj >= 0 && hi < NX && hj < NY) {
+        const k = hj * NX + hi; L[k] = Math.max(-lim, Math.min(lim, L[k] + lOcu)); tocadas[k] = 1;
+      }
+    }
+  }
+  // poses verdaderas de la vuelta (sin ruido) y el instante de cada barrido (5 por segundo)
+  function vueltaVerdadera() {
+    const P = [{ x: CASA.base.x, y: CASA.base.y, th: CASA.base.th }];
+    for (const [v, w] of comandos()) P.push(mover(P[P.length - 1], v, w, DT));
+    return P;
+  }
+
+  /* ====== El laboratorio ====== */
+  const SEGS = segmentos(), P = vueltaVerdadera(), PASO = 4, NB = Math.ceil(P.length / PASO);   // un barrido cada 4 ciclos = 5 Hz
+  const DIST = distanciaAObstaculo(SEGS);
+  let semilla = 42, barridos = null, barridosSigma = -1, barridosSemilla = -1;
+  let L = new Float32Array(NX * NY), T = new Uint8Array(NX * NY), hecho = 0, corriendo = false, ultimo = 0, acum = 0;
+  let sel = [0, 0], hist = [[], []];
+  function barridoK(k) { return lidar(P[k * PASO], SEGS, azar(semilla * 100003 + k), $('sg').value / 100); }
+  function preparar() {
+    const sg = +$('sg').value;
+    if (barridos && barridosSigma === sg && barridosSemilla === semilla) return;
+    barridos = []; for (let k = 0; k < NB; k++) barridos.push(barridoK(k));
+    barridosSigma = sg; barridosSemilla = semilla;
+  }
+  function celdaBorde() { return 23 * NX + 41; }   // cara derecha de la silla (x = 4,05 m): cae a mitad de celda
+  function reconstruir(hasta) {
+    preparar();
+    L = new Float32Array(NX * NY); T = new Uint8Array(NX * NY); hist = [[], []]; hecho = 0;
+    avanzar(hasta);
+  }
+  function avanzar(hasta) {
+    const lo = logit(+$('po').value), ll = logit(+$('pl').value), lim = +$('li').value;
+    while (hecho < hasta && hecho < NB) {
+      actualizar(L, T, P[hecho * PASO], barridos[hecho], lo, ll, lim);
+      hist[0].push(L[sel[0]]); hist[1].push(L[sel[1]]);
+      hecho++;
+    }
+  }
+  // ---------- dibujo ----------
+  function cv(n) { return getComputedStyle(raiz).getPropertyValue(n).trim() || '#888'; }
+  function rgb(s) {
+    s = s.trim(); let m;
+    if ((m = /^#([0-9a-f]{3})$/i.exec(s))) return [0, 1, 2].map((i) => parseInt(m[1][i] + m[1][i], 16));
+    if ((m = /^#([0-9a-f]{6})/i.exec(s))) return [0, 2, 4].map((i) => parseInt(m[1].substr(i, 2), 16));
+    if ((m = /rgba?\(([^)]+)\)/.exec(s))) return m[1].split(/[ ,\/]+/).slice(0, 3).map(Number);
+    return [136, 136, 136];
+  }
+  function mezcla(a, b, t) { return 'rgb(' + [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * t)).join(',') + ')'; }
+  const E = 8, cm = $('c'), cx = cm.getContext('2d'), cg = $('g'), gx = cg.getContext('2d');
+  function dibujar() {
+    const ink = rgb(cv('--ink')), card = rgb(cv('--card')), line = rgb(cv('--line')), warm = cv('--warm'), acc = cv('--accent');
+    const bue = rgb(cv('--good')), rojo = rgb(cv('--warm')), modo = $('ver').value;
+    cx.clearRect(0, 0, 656, 496);
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
+      const k = j * NX + i, l = L[k], p = 1 / (1 + Math.exp(-l));
+      let c;
+      if (modo === 'prob') c = mezcla(card, ink, p);
+      else if (modo === 'lo') c = T[k] ? (l > 0 ? mezcla(card, rojo, Math.min(1, l / 5)) : mezcla(card, bue, Math.min(1, -l / 5))) : mezcla(card, line, 0.5);
+      else c = !T[k] ? mezcla(card, line, 0.8) : (l > 0 ? mezcla(card, ink, 1) : mezcla(card, card, 0));
+      cx.fillStyle = c; cx.fillRect(i * E, (NY - 1 - j) * E, E, E);
+    }
+    if (modo === 'cla') { cx.strokeStyle = 'rgba(0,0,0,.08)'; }
+    if ($('ver2').checked) {
+      cx.strokeStyle = acc; cx.globalAlpha = 0.55; cx.lineWidth = 1.5;
+      for (const s of SEGS) { const a = aPix(s[0], s[1], 80), b = aPix(s[2], s[3], 80); cx.beginPath(); cx.moveTo(a[0] + 8, a[1] + 8); cx.lineTo(b[0] + 8, b[1] + 8); cx.stroke(); }
+      cx.globalAlpha = 1;
+    }
+    const k = Math.max(0, hecho - 1), pose = P[k * PASO];
+    if ($('ray').checked && hecho > 0) {
+      cx.strokeStyle = warm; cx.globalAlpha = 0.35; cx.lineWidth = 1; cx.beginPath();
+      const sc = barridos[k], o = aPix(pose.x, pose.y, 80); o[0] += 8; o[1] += 8;
+      for (let i = 0; i < 360; i += 3) {
+        const d = sc[i], th = pose.th + 2 * Math.PI * i / 360;
+        cx.moveTo(o[0], o[1]); cx.lineTo(o[0] + d * 80 * Math.cos(th), o[1] - d * 80 * Math.sin(th));
+      }
+      cx.stroke(); cx.globalAlpha = 1;
+    }
+    const o = aPix(pose.x, pose.y, 80); o[0] += 8; o[1] += 8;
+    cx.fillStyle = acc; cx.beginPath(); cx.arc(o[0], o[1], ROBOT.radio * 80, 0, 2 * Math.PI); cx.fill();
+    cx.strokeStyle = cv('--card'); cx.lineWidth = 2; cx.beginPath(); cx.moveTo(o[0], o[1]);
+    cx.lineTo(o[0] + ROBOT.radio * 80 * Math.cos(pose.th), o[1] - ROBOT.radio * 80 * Math.sin(pose.th)); cx.stroke();
+    // marcas de las celdas elegidas
+    cx.lineWidth = 2;
+    [[0, warm], [1, cv('--good')]].forEach(([n, col]) => {
+      const i = sel[n] % NX, j = Math.floor(sel[n] / NX);
+      cx.strokeStyle = col; cx.strokeRect(i * E - 1, (NY - 1 - j) * E - 1, E + 2, E + 2);
+    });
+    // gráfica de log-odds
+    const lim = +$('li').value, W = 320, H = 240, m = 30;
+    gx.clearRect(0, 0, W, H);
+    gx.fillStyle = cv('--card'); gx.fillRect(0, 0, W, H);
+    gx.font = '11px ' + cv('--f-mono'); gx.fillStyle = cv('--muted'); gx.textAlign = 'right';
+    const yy = (l) => m / 2 + (H - m) * (1 - (l + 10) / 20);
+    gx.strokeStyle = cv('--line'); gx.lineWidth = 1;
+    [-10, -5, 0, 5, 10].forEach((v) => { gx.beginPath(); gx.moveTo(m, yy(v)); gx.lineTo(W - 6, yy(v)); gx.stroke(); gx.fillText(String(v), m - 4, yy(v) + 4); });
+    gx.strokeStyle = cv('--muted'); gx.setLineDash([4, 3]);
+    [lim, -lim].forEach((v) => { gx.beginPath(); gx.moveTo(m, yy(v)); gx.lineTo(W - 6, yy(v)); gx.stroke(); });
+    gx.setLineDash([]);
+    [[0, warm], [1, cv('--good')]].forEach(([n, col]) => {
+      gx.strokeStyle = col; gx.lineWidth = 2; gx.beginPath();
+      hist[n].forEach((v, t) => { const x = m + (W - m - 6) * t / (NB - 1); t ? gx.lineTo(x, yy(v)) : gx.moveTo(x, yy(v)); });
+      gx.stroke();
+    });
+    gx.fillStyle = cv('--muted'); gx.textAlign = 'center'; gx.fillText('barridos →', W / 2, H - 4);
+  }
+  function leer() {
+    const lo = logit(+$('po').value), ll = logit(+$('pl').value);
+    let conoc = 0, ocu = 0, ok = 0, mal = 0;
+    for (let k = 0; k < L.length; k++) {
+      if (T[k]) conoc++;
+      if (L[k] > 0) { ocu++; if (DIST[k] <= 0.1 + 1e-9) ok++; }
+      if (L[k] < 0 && DIST[k] < 0.03) mal++;
+    }
+    const seg = Math.max(0, hecho - 1) * PASO * DT;   // instante del último barrido
+    $('out').innerHTML = '<span>Barrido ' + hecho + ' de ' + NB + ' (' + nf(seg, 1) + ' s). Incrementos: ocupada +' + nf(lo, 2) + ', libre ' + nf(ll, 2) + ' (log-odds). Celdas conocidas: ' + nf(100 * conoc / L.length, 1) + ' % de 5.084. Ocupadas: ' + ocu + (ocu ? ', de ellas ' + nf(100 * ok / ocu, 1) + ' % a menos de 10 cm de un obstáculo real' : '') + '. Celdas de un mueble marcadas como libres: ' + mal + '. Celda del borde de la silla (naranja): ' + nf(L[sel[0]], 2) + '; celda del piso (verde): ' + nf(L[sel[1]], 2) + '.</span>';
+    $('k-o').textContent = nf(seg, 1);
+    $('k').value = Math.round(seg);
+  }
+  function todo() { dibujar(); leer(); }
+  // ---------- controles ----------
+  function etiquetas() {
+    $('po-o').textContent = nf(+$('po').value, 2); $('pl-o').textContent = nf(+$('pl').value, 2);
+    $('sg-o').textContent = nf(+$('sg').value, 0); $('li-o').textContent = nf(+$('li').value, 0);
+  }
+  $('k').max = Math.floor((NB - 1) * PASO * DT);
+  function parar() { corriendo = false; $('play').textContent = 'Iniciar'; $('play').setAttribute('aria-pressed', 'false'); }
+  function bucle(t) {
+    if (!corriendo) return;
+    const dt = Math.min(0.1, (t - ultimo) / 1000); ultimo = t;
+    acum += dt * 5 * (+$('vel').value);   // barridos por segundo de reloj
+    const n = Math.floor(acum); acum -= n;
+    if (n > 0) { avanzar(hecho + n); todo(); }
+    if (hecho >= NB) { parar(); return; }
+    requestAnimationFrame(bucle);
+  }
+  $('play').addEventListener('click', function () {
+    if (corriendo) { parar(); return; }
+    if (hecho >= NB) reconstruir(0);
+    corriendo = true; this.textContent = 'Pausa'; this.setAttribute('aria-pressed', 'true'); ultimo = performance.now(); requestAnimationFrame(bucle);
+  });
+  function rehacer() { etiquetas(); reconstruir(hecho); todo(); }
+  ['po', 'pl', 'sg', 'li'].forEach((id) => $(id).addEventListener('input', rehacer));
+  ['ver', 'ray', 'ver2'].forEach((id) => $(id).addEventListener('change', todo));
+  $('k').addEventListener('input', function () { reconstruir(Math.round(+this.value / (PASO * DT)) + 1); todo(); });
+  $('reset').addEventListener('click', function () { parar(); reconstruir(0); todo(); });
+  $('otra').addEventListener('click', function () { semilla = semilla === 42 ? 7 : (semilla % 97) + 11; rehacer(); });
+  cm.addEventListener('click', function (e) {
+    const r = cm.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * NX), j = NY - 1 - Math.floor((e.clientY - r.top) / r.height * NY);
+    if (i < 0 || j < 0 || i >= NX || j >= NY) return;
+    sel[0] = j * NX + i; reconstruir(hecho); todo();
+  });
+  const ley = $('ley');
+  ley.innerHTML = '<span><i class="r10l1-sw" style="background:var(--warm)"></i>celda elegida (al inicio, el borde de la silla)</span><span><i class="r10l1-sw" style="background:var(--good)"></i>una celda del piso de la sala</span>';
+  sel = [celdaBorde(), 21 * NX + 21];
+  etiquetas();
+  // cuadro estático inicial: a los 12 s de la vuelta
+  reconstruir(61); todo();
+  if (window.MutationObserver) new MutationObserver(todo).observe(document.documentElement, { attributes: true });
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', todo);
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="10-lab-2"]');
+  function $(id){return raiz.querySelector('#r10l2-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /* ====== Del núcleo común del curso (casa, aspiradora, lidar, uniciclo, ruta de la vuelta) ====== */
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+  // La casa: 8 x 6 m. Sala a la izquierda (x 0-5), dormitorio abajo a la derecha, cocina arriba a la derecha.
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [[0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+              [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6], [5, 3, 6.5, 3], [7.5, 3, 8, 3]],
+    muebles: { sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+               cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9] },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 }
+  };
+  const ROBOT = { radio: 0.17, rRueda: 0.035, eje: 0.23, vMax: 0.30, wMax: 2.0,
+                  lidar: { rayos: 360, hz: 5, rMin: 0.12, rMax: 6.0, sigma: 0.02 } };
+  const DT = 0.05;   // ciclo de control y de odometría a 20 Hz
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) { const [a, b, c, d] = CASA.muebles[k]; s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]); }
+    return s;
+  }
+  function rayo(x, y, th, segs) {
+    const dx = Math.cos(th), dy = Math.sin(th);
+    let mejor = Infinity;
+    for (const [x1, y1, x2, y2] of segs) {
+      const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - x) * ey - (y1 - y) * ex) / den, u = ((x1 - x) * dy - (y1 - y) * dx) / den;
+      if (t > 1e-9 && u >= 0 && u <= 1 && t < mejor) mejor = t;
+    }
+    return mejor;
+  }
+  // barrido: 360 distancias, el rayo i apunta a th + i grados; fuera de alcance devuelve rMax (lectura máxima)
+  function lidar(pose, segs, rnd, sigma) {
+    const L = ROBOT.lidar, r = new Array(L.rayos);
+    for (let i = 0; i < L.rayos; i++) {
+      let d = rayo(pose.x, pose.y, pose.th + (2 * Math.PI * i) / L.rayos, segs);
+      if (rnd) d += rnd.normal(sigma === undefined ? L.sigma : sigma);
+      r[i] = d > L.rMax || d < L.rMin ? L.rMax : d;
+    }
+    return r;
+  }
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+  // composición de poses (T_a * T_b) y su inversa; rel(a, b) = a^-1 * b
+  function comp(a, b) { const c = Math.cos(a.th), s = Math.sin(a.th); return { x: a.x + c * b.x - s * b.y, y: a.y + s * b.x + c * b.y, th: angulo(a.th + b.th) }; }
+  function inv(a) { const c = Math.cos(a.th), s = Math.sin(a.th); return { x: -(c * a.x + s * a.y), y: s * a.x - c * a.y, th: -a.th }; }
+  function rel(a, b) { return comp(inv(a), b); }
+  function aPix(x, y, e) { return [x * e, (CASA.alto - y) * e]; }
+  // La vuelta completa (la RUTA del capítulo 8): base -> sala -> dormitorio -> sala -> cocina -> sala -> base, siempre por las
+  // puertas de la sala (la puerta dormitorio-cocina no es transitable para el robot). Gira en el sitio y avanza recto a 0,30 m/s.
+  const RUTA = [[0.5, 0.3], [1.2, 0.7], [4.3, 0.7], [4.3, 1.3], [5.9, 1.3], [5.9, 1.7], [4.6, 1.7], [4.6, 4.3],
+                [6.4, 4.3], [6.4, 4.7], [4.6, 4.7], [4.0, 4.0], [1.0, 3.8], [0.5, 0.8], [0.5, 0.3]];
+  function comandos() {
+    const cmds = [];
+    let th = CASA.base.th;
+    function girar(objetivo) {
+      const d = angulo(objetivo - th), n = Math.ceil(Math.abs(d) / (ROBOT.wMax * DT));
+      for (let i = 0; i < n; i++) cmds.push([0, d / (n * DT)]);
+      th = objetivo;
+    }
+    for (let k = 1; k < RUTA.length; k++) {
+      const [x0, y0] = RUTA[k - 1], [x1, y1] = RUTA[k];
+      girar(Math.atan2(y1 - y0, x1 - x0));
+      const L = Math.hypot(x1 - x0, y1 - y0), n = Math.round(L / (ROBOT.vMax * DT));
+      for (let i = 0; i < n; i++) cmds.push([L / (n * DT), 0]);
+    }
+    girar(CASA.base.th);   // termina como empezó: sobre la base, mirando a +y
+    return cmds;
+  }
+
+  /* ====== Odometría con deriva, ICP y grafo de poses ====== */
+  const KF = 20;   // un nodo del grafo cada 20 ciclos (1 s)
+  const CMDS = comandos();
+  // La verdad ejecuta las órdenes; la odometría las mide con error: ruido aleatorio de cada rueda (relativo) y
+  // una rueda derecha con un diámetro algo distinto del supuesto (error sistemático de calibración).
+  function simularOdometria(semilla, sigRueda, difDiam) {
+    const rnd = azar(semilla), b = ROBOT.eje;
+    let t = { x: CASA.base.x, y: CASA.base.y, th: CASA.base.th }, o = { x: t.x, y: t.y, th: t.th };
+    const T = [t], O = [o];
+    for (const [v, w] of CMDS) {
+      const vI = v - w * b / 2, vD = v + w * b / 2;
+      t = mover(t, v, w, DT);
+      const mI = vI * (1 + sigRueda * rnd.normal()), mD = vD * (1 + difDiam + sigRueda * rnd.normal());
+      o = mover(o, (mI + mD) / 2, (mD - mI) / b, DT);
+      T.push(t); O.push(o);
+    }
+    return { T, O };
+  }
+  function puntosDe(scan) {
+    const P = [];
+    for (let i = 0; i < scan.length; i++) if (scan[i] < ROBOT.lidar.rMax - 1e-6) {
+      const a = 2 * Math.PI * i / scan.length; P.push([scan[i] * Math.cos(a), scan[i] * Math.sin(a)]);
+    }
+    return P;
+  }
+  // ICP punto a punto: busca T (x, y, th) tal que T aplicada a P coincida con Q. Cada vuelta: emparejar cada punto
+  // con su vecino más cercano de Q (descartando los de más de maxDist) y resolver el alineamiento en forma cerrada.
+  function icp(P, Q, T0, maxIt, maxDist) {
+    let T = { x: T0.x, y: T0.y, th: T0.th }, res = 0, n = 0, it = 0;
+    for (; it < maxIt; it++) {
+      const c = Math.cos(T.th), s = Math.sin(T.th), A = [], B = [];
+      let suma = 0;
+      for (const p of P) {
+        const x = c * p[0] - s * p[1] + T.x, y = s * p[0] + c * p[1] + T.y;
+        let mejor = 1e9, k = -1;
+        for (let j = 0; j < Q.length; j++) { const d = (Q[j][0] - x) ** 2 + (Q[j][1] - y) ** 2; if (d < mejor) { mejor = d; k = j; } }
+        if (mejor < maxDist * maxDist) { A.push(p); B.push(Q[k]); suma += mejor; }
+      }
+      n = A.length; if (n < 10) break;
+      let ax = 0, ay = 0, bx = 0, by = 0;
+      for (let i = 0; i < n; i++) { ax += A[i][0]; ay += A[i][1]; bx += B[i][0]; by += B[i][1]; }
+      ax /= n; ay /= n; bx /= n; by /= n;
+      let sc = 0, ss = 0;   // en 2D la SVD de la covarianza cruzada se reduce a un arcotangente
+      for (let i = 0; i < n; i++) { const u = A[i][0] - ax, v = A[i][1] - ay, p = B[i][0] - bx, q = B[i][1] - by; sc += u * p + v * q; ss += u * q - v * p; }
+      const th = Math.atan2(ss, sc), cc = Math.cos(th), sn = Math.sin(th);
+      const nt = { x: bx - (cc * ax - sn * ay), y: by - (sn * ax + cc * ay), th };
+      const dm = Math.hypot(nt.x - T.x, nt.y - T.y) + Math.abs(angulo(nt.th - T.th));
+      T = nt; res = Math.sqrt(suma / n);
+      if (dm < 1e-6) { it++; break; }
+    }
+    return { T, res, n, it };
+  }
+  // Grafo de poses: nodos X_i, aristas (i, j, z, w) con z la pose relativa medida y w las tres informaciones (1/sigma^2).
+  // error e = (Z^-1 (X_i^-1 X_j)) en (x, y, th); se minimiza la suma de e^T W e con Gauss-Newton (Jacobiano numérico).
+  function errorArista(xi, xj, z) { const d = rel(z, rel(xi, xj)); return [d.x, d.y, angulo(d.th)]; }
+  function chi2(X, aristas) {
+    let s = 0;
+    for (const e of aristas) { const r = errorArista(X[e.i], X[e.j], e.z); s += r[0] * r[0] * e.w[0] + r[1] * r[1] * e.w[1] + r[2] * r[2] * e.w[2]; }
+    return s;
+  }
+  function optimizar(X0, aristas, maxIt) {
+    const n = X0.length, dim = 3 * n, X = X0.map((p) => ({ x: p.x, y: p.y, th: p.th }));
+    const historial = [chi2(X, aristas)];
+    for (let it = 0; it < maxIt; it++) {
+      const H = new Float64Array(dim * dim), b = new Float64Array(dim);
+      for (const e of aristas) {
+        const r0 = errorArista(X[e.i], X[e.j], e.z), J = [[], [], []];
+        const vars = [[e.i, 'x'], [e.i, 'y'], [e.i, 'th'], [e.j, 'x'], [e.j, 'y'], [e.j, 'th']];
+        vars.forEach(([k, c], col) => {
+          const xi = Object.assign({}, X[e.i]), xj = Object.assign({}, X[e.j]);
+          (k === e.i ? xi : xj)[c] += 1e-6;
+          const r1 = errorArista(xi, xj, e.z);
+          for (let r = 0; r < 3; r++) J[r][col] = (r1[r] - r0[r]) / 1e-6;
+        });
+        const idx = [3 * e.i, 3 * e.i + 1, 3 * e.i + 2, 3 * e.j, 3 * e.j + 1, 3 * e.j + 2];
+        for (let a = 0; a < 6; a++) {
+          for (let r = 0; r < 3; r++) b[idx[a]] += J[r][a] * e.w[r] * r0[r];
+          for (let c = 0; c < 6; c++) { let s = 0; for (let r = 0; r < 3; r++) s += J[r][a] * e.w[r] * J[r][c]; H[idx[a] * dim + idx[c]] += s; }
+        }
+      }
+      for (let k = 0; k < 3; k++) H[k * dim + k] += 1e9;   // el nodo 0 queda anclado: el mapa necesita un origen
+      const Lc = new Float64Array(dim * dim);   // Cholesky: H = L L^T
+      for (let i = 0; i < dim; i++) for (let j = 0; j <= i; j++) {
+        let s = H[i * dim + j]; for (let k = 0; k < j; k++) s -= Lc[i * dim + k] * Lc[j * dim + k];
+        Lc[i * dim + j] = i === j ? Math.sqrt(s) : s / Lc[j * dim + j];
+      }
+      const y = new Float64Array(dim), dx = new Float64Array(dim);
+      for (let i = 0; i < dim; i++) { let s = -b[i]; for (let k = 0; k < i; k++) s -= Lc[i * dim + k] * y[k]; y[i] = s / Lc[i * dim + i]; }
+      for (let i = dim - 1; i >= 0; i--) { let s = y[i]; for (let k = i + 1; k < dim; k++) s -= Lc[k * dim + i] * dx[k]; dx[i] = s / Lc[i * dim + i]; }
+      let paso = 0;
+      for (let i = 0; i < n; i++) { X[i].x += dx[3 * i]; X[i].y += dx[3 * i + 1]; X[i].th = angulo(X[i].th + dx[3 * i + 2]); paso += Math.abs(dx[3 * i]) + Math.abs(dx[3 * i + 1]); }
+      historial.push(chi2(X, aristas));
+      if (paso < 1e-7) break;
+    }
+    return { X, historial };
+  }
+  // Todo el experimento para un juego de parámetros: nodos, barridos, aristas de odometría.
+  function experimento(semilla, sigRueda, difDiam) {
+    const sim = simularOdometria(semilla, sigRueda, difDiam), idx = [];
+    for (let k = 0; k < sim.O.length; k += KF) idx.push(k);
+    if (idx[idx.length - 1] !== sim.O.length - 1) idx.push(sim.O.length - 1);
+    const X0 = idx.map((k) => sim.O[k]), Tv = idx.map((k) => sim.T[k]), segs = segmentos();
+    const scans = idx.map((k, i) => lidar(sim.T[k], segs, azar(semilla * 7919 + i), ROBOT.lidar.sigma));
+    const odo = [];
+    for (let i = 0; i + 1 < idx.length; i++) odo.push({ i, j: i + 1, z: rel(X0[i], X0[i + 1]), w: [1 / 0.05 ** 2, 1 / 0.05 ** 2, 1 / 0.02 ** 2] });
+    return { idx, X0, Tv, scans, pts: scans.map(puntosDe), odo, segs };
+  }
+  function ate(X, Tv) { return Math.sqrt(X.reduce((a, p, k) => a + (p.x - Tv[k].x) ** 2 + (p.y - Tv[k].y) ** 2, 0) / X.length); }
+  // distancia media de los puntos del mapa (en su marco estimado) a la pared o mueble verdadero más cercano
+  function errorMapa(X, pts, segs) {
+    let s = 0, n = 0;
+    for (let i = 0; i < X.length; i++) {
+      const c = Math.cos(X[i].th), sn = Math.sin(X[i].th);
+      for (let q = 0; q < pts[i].length; q += 3) {
+        const x = X[i].x + c * pts[i][q][0] - sn * pts[i][q][1], y = X[i].y + sn * pts[i][q][0] + c * pts[i][q][1];
+        let m = 9; for (const g of segs) { const ex = g[2] - g[0], ey = g[3] - g[1], l2 = ex * ex + ey * ey; let t = ((x - g[0]) * ex + (y - g[1]) * ey) / l2; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(x - g[0] - t * ex, y - g[1] - t * ey); if (d < m) m = d; }
+        s += m; n++;
+      }
+    }
+    return s / n;
+  }
+
+  /* ====== El laboratorio ====== */
+  let semilla = 42, ex = null, k = 0, cierre = null, msg = '', anim = null, corriendo = false, acum = 0, ultimo = 0;
+  function nuevo() {
+    ex = experimento(semilla, +$('sr').value / 100, +$('dd').value / 100);
+    $('k').max = ex.X0.length - 1; cierre = null; msg = '';
+  }
+  function cv(n) { return getComputedStyle(raiz).getPropertyValue(n).trim() || '#888'; }
+  const cm = $('c'), cx = cm.getContext('2d'), cg = $('g'), gx = cg.getContext('2d');
+  function puntosPuestos(X, hasta, color, alfa) {
+    cx.fillStyle = color; cx.globalAlpha = alfa;
+    for (let i = 0; i <= hasta; i++) {
+      const c = Math.cos(X[i].th), s = Math.sin(X[i].th), pts = ex.pts[i];
+      for (let q = 0; q < pts.length; q++) {
+        const x = X[i].x + c * pts[q][0] - s * pts[q][1], y = X[i].y + s * pts[q][0] + c * pts[q][1];
+        const p = aPix(x, y, 80); cx.fillRect(p[0] - 1, p[1] - 1, 2, 2);
+      }
+    }
+    cx.globalAlpha = 1;
+  }
+  function actual() { return anim ? anim.X : (cierre ? cierre.X : ex.X0); }
+  function dibujar() {
+    const warm = cv('--warm'), acc = cv('--accent'), line = cv('--line'), good = cv('--good'), muted = cv('--muted'), card = cv('--card');
+    cx.clearRect(0, 0, 640, 480);
+    cx.strokeStyle = line; cx.lineWidth = 3; cx.lineCap = 'round';
+    for (const s of ex.segs) { const a = aPix(s[0], s[1], 80), b = aPix(s[2], s[3], 80); cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke(); }
+    const X = actual();
+    if (cierre && $('fan').checked) puntosPuestos(ex.X0, k, warm, 0.35);
+    puntosPuestos(X, k, cierre ? acc : warm, cierre ? 0.9 : 0.8);
+    if ($('tv').checked) {
+      cx.strokeStyle = acc; cx.lineWidth = 1.5; cx.setLineDash([5, 4]); cx.beginPath();
+      ex.Tv.slice(0, k + 1).forEach((p, i) => { const q = aPix(p.x, p.y, 80); i ? cx.lineTo(q[0], q[1]) : cx.moveTo(q[0], q[1]); });
+      cx.stroke(); cx.setLineDash([]);
+    }
+    if ($('gr').checked) {
+      cx.strokeStyle = muted; cx.lineWidth = 1.2; cx.beginPath();
+      for (let i = 0; i < k; i++) { const a = aPix(X[i].x, X[i].y, 80), b = aPix(X[i + 1].x, X[i + 1].y, 80); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); }
+      cx.stroke();
+      if (cierre && k === ex.X0.length - 1) {
+        const a = aPix(X[0].x, X[0].y, 80), b = aPix(X[k].x, X[k].y, 80);
+        cx.strokeStyle = good; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
+      }
+      cx.fillStyle = card; cx.strokeStyle = muted; cx.lineWidth = 1.2;
+      for (let i = 0; i <= k; i++) { const a = aPix(X[i].x, X[i].y, 80); cx.beginPath(); cx.arc(a[0], a[1], 3, 0, 2 * Math.PI); cx.fill(); cx.stroke(); }
+    }
+    // robot verdadero (disco) y creído (anillo)
+    const tv = aPix(ex.Tv[k].x, ex.Tv[k].y, 80), ev = aPix(X[k].x, X[k].y, 80);
+    cx.fillStyle = acc; cx.globalAlpha = 0.9; cx.beginPath(); cx.arc(tv[0], tv[1], ROBOT.radio * 80, 0, 2 * Math.PI); cx.fill(); cx.globalAlpha = 1;
+    cx.strokeStyle = card; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(tv[0], tv[1]);
+    cx.lineTo(tv[0] + ROBOT.radio * 80 * Math.cos(ex.Tv[k].th), tv[1] - ROBOT.radio * 80 * Math.sin(ex.Tv[k].th)); cx.stroke();
+    cx.strokeStyle = warm; cx.lineWidth = 3; cx.beginPath(); cx.arc(ev[0], ev[1], ROBOT.radio * 80 + 3, 0, 2 * Math.PI); cx.stroke();
+    // gráfica del error por nodo
+    const W = 320, H = 240, m = 30, n = ex.X0.length;
+    gx.clearRect(0, 0, W, H); gx.fillStyle = card; gx.fillRect(0, 0, W, H);
+    const errs = (Y) => Y.map((p, i) => Math.hypot(p.x - ex.Tv[i].x, p.y - ex.Tv[i].y));
+    const e0 = errs(ex.X0), e1 = cierre ? errs(cierre.X) : null;
+    const emax = Math.max(0.5, Math.ceil(Math.max(...e0) * 10) / 10);
+    const yy = (v) => 14 + (H - m - 14) * (1 - v / emax), xx = (i) => m + (W - m - 8) * i / (n - 1);
+    gx.font = '11px ' + cv('--f-mono'); gx.fillStyle = muted; gx.textAlign = 'right'; gx.strokeStyle = line; gx.lineWidth = 1;
+    [0, emax / 2, emax].forEach((v) => { gx.beginPath(); gx.moveTo(m, yy(v)); gx.lineTo(W - 8, yy(v)); gx.stroke(); gx.fillText(nf(v, 2), m - 4, yy(v) + 4); });
+    gx.textAlign = 'center'; gx.fillText('nodo →', W / 2, H - 6);
+    const traza = (arr, col, hasta) => { gx.strokeStyle = col; gx.lineWidth = 2; gx.beginPath(); for (let i = 0; i <= hasta; i++) i ? gx.lineTo(xx(i), yy(arr[i])) : gx.moveTo(xx(i), yy(arr[i])); gx.stroke(); };
+    traza(e0, warm, k);
+    if (e1 && k === n - 1) traza(e1, acc, k);
+  }
+  function leer() {
+    const n = ex.X0.length, fin = k === n - 1, o = ex.X0[k], t = ex.Tv[k];
+    const eh = angulo(o.th - t.th) * 180 / Math.PI;
+    let txt = 'Nodo ' + k + ' de ' + (n - 1) + ' (' + nf(ex.idx[k] * DT, 0) + ' s). Error de la odometría en este punto: ' + nf(Math.hypot(o.x - t.x, o.y - t.y), 2) + ' m y ' + nf(eh, 1) + '°. ';
+    txt += 'Error medio del mapa (puntos contra pared real): ' + nf(100 * errorMapa(ex.X0.slice(0, k + 1), ex.pts, ex.segs), 1) + ' cm con la odometría';
+    if (cierre) txt += ' y ' + nf(100 * errorMapa(cierre.X.slice(0, k + 1), ex.pts, ex.segs), 1) + ' cm con el grafo optimizado';
+    txt += '. ';
+    if (cierre) txt += 'Cierre de lazo: ICP entre el último barrido y el primero, ' + cierre.icp.it + ' iteraciones, ' + cierre.icp.n + ' pares, residuo ' + nf(100 * cierre.icp.res, 1) + ' cm; la medición dice que la base está a (' + nf(cierre.icp.T.x, 3) + '; ' + nf(cierre.icp.T.y, 3) + ') m y ' + nf(cierre.icp.T.th * 180 / Math.PI, 2) + '° del primer nodo. Error cuadrático medio de los ' + n + ' nodos: ' + nf(ate(ex.X0, ex.Tv), 3) + ' m antes, ' + nf(ate(cierre.X, ex.Tv), 3) + ' m después. Suma de errores al cuadrado del grafo: ' + nf(cierre.hist[0], 0) + ' antes y ' + nf(cierre.hist[cierre.hist.length - 1], 2) + ' tras ' + (cierre.hist.length - 1) + ' pasos de Gauss-Newton. ';
+    else if (fin) txt += 'La aspiradora volvió a la base pero cree estar a ' + nf(Math.hypot(o.x - t.x, o.y - t.y), 2) + ' m de ella, y el mapa tiene paredes dobles. Pulsa «Cerrar el lazo». ';
+    else txt += 'Error cuadrático medio de los nodos dejados hasta ahora: ' + nf(ate(ex.X0.slice(0, k + 1), ex.Tv.slice(0, k + 1)), 3) + ' m. ';
+    if (msg) txt += msg;
+    $('out').innerHTML = '<span>' + txt + '</span>';
+    $('k-o').textContent = String(k); $('k').value = k;
+    $('cerrar').disabled = !fin || !!cierre; $('deshacer').disabled = !cierre;
+  }
+  function todo() { dibujar(); leer(); }
+  function etiquetas() { $('sr-o').textContent = nf(+$('sr').value, 2); $('dd-o').textContent = nf(+$('dd').value, 2); $('sc-o').textContent = nf(+$('sc').value, 0); }
+  function parar() { corriendo = false; $('play').textContent = 'Iniciar vuelta'; $('play').setAttribute('aria-pressed', 'false'); }
+  function bucle(t) {
+    if (!corriendo) return;
+    acum += Math.min(0.1, (t - ultimo) / 1000) * 6; ultimo = t;
+    const n = Math.floor(acum); acum -= n;
+    if (n > 0) { k = Math.min(ex.X0.length - 1, k + n); todo(); }
+    if (k >= ex.X0.length - 1) { parar(); return; }
+    requestAnimationFrame(bucle);
+  }
+  $('play').addEventListener('click', function () {
+    if (corriendo) { parar(); return; }
+    if (k >= ex.X0.length - 1) { k = 1; cierre = null; msg = ''; }
+    corriendo = true; this.textContent = 'Pausa'; this.setAttribute('aria-pressed', 'true'); ultimo = performance.now(); requestAnimationFrame(bucle);
+  });
+  function cerrarLazo() {
+    const n = ex.X0.length - 1, g = icp(ex.pts[n], ex.pts[0], rel(ex.X0[0], ex.X0[n]), 60, 0.5);
+    if (!(g.res < 0.05 && g.n >= 150)) {
+      msg = 'ICP no encontró el parecido: tras ' + g.it + ' iteraciones el residuo es ' + nf(100 * g.res, 1) + ' cm con ' + g.n + ' pares (se exige menos de 5 cm y al menos 150). La deriva es tan grande que la suposición inicial cae lejos del mínimo y no se agrega ninguna arista de cierre.';
+      todo(); return;
+    }
+    const s = +$('sc').value / 100;
+    const ar = ex.odo.concat([{ i: 0, j: n, z: g.T, w: [1 / (s * s), 1 / (s * s), 1 / ((s * 0.5) * (s * 0.5))] }]);
+    const o = optimizar(ex.X0, ar, 15);
+    cierre = { X: o.X, hist: o.historial, icp: g }; msg = '';
+    let f = 0;
+    const paso = () => { f++; const u = Math.min(1, f / 30), e = u * u * (3 - 2 * u); anim = { X: ex.X0.map((p, i) => ({ x: p.x + (o.X[i].x - p.x) * e, y: p.y + (o.X[i].y - p.y) * e, th: p.th + angulo(o.X[i].th - p.th) * e })) }; if (u >= 1) anim = null; todo(); if (u < 1) requestAnimationFrame(paso); };
+    requestAnimationFrame(paso);
+  }
+  $('cerrar').addEventListener('click', cerrarLazo);
+  $('deshacer').addEventListener('click', function () { cierre = null; anim = null; msg = ''; todo(); });
+  $('reset').addEventListener('click', function () { parar(); anim = null; cierre = null; msg = ''; k = 1; todo(); });
+  $('otra').addEventListener('click', function () { semilla = semilla === 42 ? 7 : (semilla % 97) + 11; parar(); anim = null; nuevo(); k = ex.X0.length - 1; todo(); });
+  ['sr', 'dd'].forEach((id) => $(id).addEventListener('input', function () { etiquetas(); parar(); anim = null; const kk = k; nuevo(); k = Math.min(kk, ex.X0.length - 1); todo(); }));
+  $('sc').addEventListener('input', function () { etiquetas(); if (cierre) { cerrarLazoSilencioso(); } });
+  function cerrarLazoSilencioso() {
+    const n = ex.X0.length - 1, g = cierre.icp, s = +$('sc').value / 100;
+    const ar = ex.odo.concat([{ i: 0, j: n, z: g.T, w: [1 / (s * s), 1 / (s * s), 1 / ((s * 0.5) * (s * 0.5))] }]);
+    const o = optimizar(ex.X0, ar, 15); cierre = { X: o.X, hist: o.historial, icp: g }; anim = null; todo();
+  }
+  ['gr', 'tv', 'fan'].forEach((id) => $(id).addEventListener('change', todo));
+  $('k').addEventListener('input', function () { parar(); k = +this.value; todo(); });
+  $('ley').innerHTML = '<span><i class="r10l2-sw" style="background:var(--warm)"></i>creído por la odometría (y su error)</span><span><i class="r10l2-sw" style="background:var(--accent)"></i>tras optimizar el grafo</span><span><i class="r10l2-sw" style="background:var(--good)"></i>arista de cierre</span>';
+  etiquetas(); nuevo(); k = ex.X0.length - 1; todo();
+  if (window.MutationObserver) new MutationObserver(todo).observe(document.documentElement, { attributes: true });
+  if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', todo);
+})();
+</script>
+</body>
+</html>

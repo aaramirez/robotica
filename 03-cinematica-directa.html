@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cinemática directa · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="cinematica-directa">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 03 DE 12</span><h1>Cinemática directa: de las articulaciones y las ruedas a la pose</h1><p class="lede">Si sabes cuánto giró cada articulación de un brazo, ¿dónde quedó su punta? Si sabes cuánto giró cada rueda de la aspiradora, ¿dónde quedó ella? Las dos preguntas son la misma: la cinemática directa convierte lo que el robot mide de sí mismo en la pose que tiene en el mundo. Este capítulo la resuelve para un brazo de dos y tres eslabones con la convención de Denavit-Hartenberg y para la aspiradora de dos ruedas con el modelo del uniciclo, y termina con la odometría: la cuenta que permite al robot estimar dónde está, y por qué esa cuenta se equivoca un poco más en cada paso.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>Este capítulo usa el lenguaje de marcos y matrices del <a href="02-posiciones-y-giros.html">capítulo 2</a> para responder, con números, a la pregunta «¿dónde estoy?» a partir de lo que el robot sabe de su propio cuerpo. La aspiradora de la casa del <a href="01-que-es-un-robot.html">capítulo 1</a> deja aquí su primera estimación de pose, la <b>odometría</b> (<i>odometry</i>, del griego «medir el camino»: estimar la pose sumando cuánto giró cada rueda), que el <a href="08-filtro-de-kalman.html">filtro de Kalman</a> corregirá más adelante. El <a href="04-cinematica-inversa.html">capítulo 4</a> hará el camino contrario.</p></div></section>
+<section><h2>Eslabones, articulaciones y grados de libertad</h2><div class="analogia"><b>Imagínalo así</b><p>Tu brazo es una cadena: el hombro mueve el brazo, el codo mueve el antebrazo y la muñeca mueve la mano. Si te dicen cuánto está girada cada articulación, puedes decir dónde queda tu mano sin mirarla. Eso es la cinemática directa. Preguntar lo contrario («¿cómo pongo la mano aquí?») es la inversa.</p></div><div class="prose"><p>La <b>cinemática</b> (<i>kinematics</i>) estudia el movimiento sin preguntar por las fuerzas que lo causan: posiciones, velocidades, geometría. De la causa del movimiento se ocupa la dinámica, en el <a href="05-dinamica.html">capítulo 5</a>. Un brazo robótico es una cadena de <b>eslabones</b> (<i>links</i>, piezas rígidas) unidos por <b>articulaciones</b> (<i>joints</i>). Hay dos tipos básicos:</p><ul><li><b>Rotacional</b> (R, <i>revolute</i>): un eslabón gira respecto del anterior alrededor de un eje. La variable es un ángulo <span class="math">q</span>, en radianes. Es el codo de un brazo.</li><li><b>Prismática</b> (P, <i>prismatic</i>): un eslabón se desliza respecto del anterior a lo largo de un eje. La variable es una longitud <span class="math">q</span>, en metros. Es el émbolo de un cilindro, o el carro de una impresora 3D.</li></ul><p>Las variables de las articulaciones forman el vector <span class="math">q = (q_1, \dots, q_n)</span>, la <b>configuración</b> del brazo. Los <b>grados de libertad</b> (<i>degrees of freedom</i>, DOF) son el número de variables independientes que fijan la pose: un brazo con <span class="math">n</span> articulaciones de un solo eje tiene <span class="math">n</span>. Un cuerpo rígido libre en el espacio tiene seis (tres de posición y tres de orientación), así que un brazo con menos de seis no puede poner su punta en cualquier pose 3D, y uno con más de seis tiene redundancia.</p><p>El brazo del curso es <b>planar</b> (se mueve en un plano), con dos articulaciones rotacionales y eslabones de <span class="math">l_1 = 0{,}4</span> m y <span class="math">l_2 = 0{,}3</span> m, con la base en el origen. Un tercer eslabón opcional, de <span class="math">l_3 = 0{,}1</span> m, hace de muñeca. Con dos grados de libertad para una punta con dos coordenadas <span class="math">(x, y)</span>, no sobra ni falta ninguno.</p></div><figure class="fig fig-esquema" id="03-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="Eslabones y articulaciones. Una articulación rotacional (R) gira un eslabón alrededor de un eje y su variable es un ángulo q en radianes; una prismática (P) lo desliza a lo largo de un eje y su variable es una longitud q en metros. Abajo, el brazo planar del curso como cadena: base, articulación 1, eslabón 1 de 0,4 m, articulación 2, eslabón 2 de 0,3 m y la punta, con dos variables articulares q1 y q2." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a03d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a03d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a03d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a03d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">ESLABONES Y ARTICULACIONES</text>
+<rect x="20" y="44" width="420" height="190" rx="6" class="c-red" />
+<text x="230" y="68" class="t t-b" text-anchor="middle">Articulación rotacional (R)</text>
+<path d="M90 170L200 170" class="ln" style="stroke:var(--ink);stroke-width:15;stroke-linecap:round"/>
+<path d="M90 170L200 170" class="ln" style="stroke:var(--accent);stroke-width:12;stroke-linecap:round"/>
+<circle cx="200" cy="170" r="14" class="caja" style="stroke-width:2.5"/>
+<circle cx="200" cy="170" r="4" class="caja" style="fill:var(--ink)"/>
+<path d="M200 170L280 120" class="ln" style="stroke:var(--ink);stroke-width:15;stroke-linecap:round"/>
+<path d="M200 170L280 120" class="ln" style="stroke:var(--accent);stroke-width:12;stroke-linecap:round"/>
+<path d="M244 170A44 44 0 0 0 233 143" class="ln" marker-end="url(#a03d1-w)" style="stroke:var(--warm);stroke-width:2.5"/>
+<text x="250" y="160" class="t t-b" text-anchor="start" style="fill:var(--warm)">q</text>
+<text x="230" y="208" class="t t-s" text-anchor="middle">gira un eslabón sobre un eje</text>
+<text x="230" y="223" class="t t-s" text-anchor="middle">variable: un ángulo (rad)</text>
+<rect x="460" y="44" width="420" height="190" rx="6" class="c-enl" />
+<text x="670" y="68" class="t t-b" text-anchor="middle">Articulación prismática (P)</text>
+<rect x="500" y="150" width="180" height="40" rx="3" class="caja" />
+<rect x="600" y="158" width="110" height="24" rx="3" class="c-enl" style="stroke-width:2.5"/>
+<path d="M640 170L760 170" class="ln" style="stroke:var(--ink);stroke-width:11;stroke-linecap:round"/>
+<path d="M640 170L760 170" class="ln" style="stroke:var(--accent);stroke-width:8;stroke-linecap:round"/>
+<path d="M700 118L760 118" class="ln" marker-end="url(#a03d1-w)" marker-start="url(#a03d1-w)" style="stroke:var(--warm);stroke-width:2.5"/>
+<text x="730" y="108" class="t t-b" text-anchor="middle" style="fill:var(--warm)">q</text>
+<text x="670" y="208" class="t t-s" text-anchor="middle">desliza un eslabón a lo largo</text>
+<text x="670" y="223" class="t t-s" text-anchor="middle">de un eje: variable, una longitud (m)</text>
+<rect x="20" y="254" width="860" height="140" rx="6" class="caja" />
+<text x="450" y="278" class="t t-b" text-anchor="middle">El brazo planar del curso, como cadena de eslabones y articulaciones</text>
+<rect x="40" y="300" width="120" height="60" rx="6" class="caja" />
+<text x="100" y="325" class="t t-b" text-anchor="middle">base</text>
+<text x="100" y="345" class="t t-s" text-anchor="middle">fija</text>
+<path d="M161 330L179 330" class="ln" marker-end="url(#a03d1-m)"/>
+<rect x="180" y="300" width="120" height="60" rx="6" class="c-red" />
+<text x="240" y="325" class="t t-b" text-anchor="middle">R₁</text>
+<text x="240" y="345" class="t t-s" text-anchor="middle">q₁</text>
+<path d="M301 330L319 330" class="ln" marker-end="url(#a03d1-m)"/>
+<rect x="320" y="300" width="120" height="60" rx="6" class="caja" />
+<text x="380" y="325" class="t t-b" text-anchor="middle">eslabón 1</text>
+<text x="380" y="345" class="t t-s" text-anchor="middle">l₁ = 0,4 m</text>
+<path d="M441 330L459 330" class="ln" marker-end="url(#a03d1-m)"/>
+<rect x="460" y="300" width="120" height="60" rx="6" class="c-red" />
+<text x="520" y="325" class="t t-b" text-anchor="middle">R₂</text>
+<text x="520" y="345" class="t t-s" text-anchor="middle">q₂</text>
+<path d="M581 330L599 330" class="ln" marker-end="url(#a03d1-m)"/>
+<rect x="600" y="300" width="120" height="60" rx="6" class="caja" />
+<text x="660" y="325" class="t t-b" text-anchor="middle">eslabón 2</text>
+<text x="660" y="345" class="t t-s" text-anchor="middle">l₂ = 0,3 m</text>
+<path d="M721 330L739 330" class="ln" marker-end="url(#a03d1-m)"/>
+<rect x="740" y="300" width="120" height="60" rx="6" class="c-fis" />
+<text x="800" y="325" class="t t-b" text-anchor="middle">punta</text>
+<text x="800" y="345" class="t t-s" text-anchor="middle">(x, y)</text>
+<text x="450" y="384" class="t t-s t-m" text-anchor="middle">Dos grados de libertad (q₁, q₂) para una punta con dos coordenadas: ni sobra ni falta ninguno.</text>
+</svg></div><figcaption><b>Eslabones y articulaciones.</b> Arriba, las dos clases de articulación: la rotacional gira un eslabón (variable, un ángulo en radianes) y la prismática lo desliza (variable, una longitud en metros). Abajo, el brazo del curso como cadena: base, articulación <span class="math">R_1</span>, eslabón de 0,4 m, articulación <span class="math">R_2</span>, eslabón de 0,3 m y punta.</figcaption></figure></section>
+<section><h2>Cinemática directa de un brazo planar de dos eslabones</h2><div class="prose"><p>La <b>cinemática directa</b> (<i>forward kinematics</i>) calcula la pose de la punta a partir de <span class="math">q</span>. Con trigonometría, y con los ángulos medidos <b>relativos</b> al eslabón anterior (el ángulo <span class="math">q_2</span> es el del codo, no el del eslabón 2 respecto del mundo), el primer eslabón apunta a <span class="math">q_1</span> y el segundo a <span class="math">q_1 + q_2</span>:</p><div class="math-display">x = l_1 \cos q_1 + l_2 \cos(q_1 + q_2), \qquad y = l_1 \sin q_1 + l_2 \sin(q_1 + q_2), \qquad \varphi = q_1 + q_2 .</div><p>Es una suma de dos vectores: la punta del eslabón 1 está en <span class="math">l_1(\cos q_1, \sin q_1)</span> y a ella se suma el eslabón 2, girado el ángulo acumulado. Con <span class="math">q_1 = 30°</span> y <span class="math">q_2 = 50°</span>:</p><div class="math-display">x = 0{,}4 \cos 30° + 0{,}3 \cos 80° = 0{,}3464 + 0{,}0521 = 0{,}3985, \qquad y = 0{,}4 \sin 30° + 0{,}3 \sin 80° = 0{,}2 + 0{,}2954 = 0{,}4954 .</div><p>La función <span class="math">q \mapsto (x, y)</span> es <b>única</b>: cada configuración tiene una sola punta. La inversa no lo es. Con <span class="math">q = (2{,}48°;\ 67{,}98°)</span> la punta llega a <span class="math">(0{,}5;\ 0{,}3)</span>, y con <span class="math">q = (59{,}45°;\ -67{,}98°)</span> llega al mismo punto: son el <b>codo abajo</b> y el <b>codo arriba</b>. Dos brazos distintos, una sola punta, y de ahí sale lo que veremos en el capítulo 4: la cinemática inversa puede tener varias soluciones, una, o ninguna.</p></div><figure class="fig fig-esquema" id="03-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="El brazo planar de dos eslabones. Con l1 de 0,4 m y l2 de 0,3 m y ángulos relativos q1 y q2, la punta está en x igual a l1 coseno q1 más l2 coseno de q1 más q2, y y igual a l1 seno q1 más l2 seno de q1 más q2. Con q1 de 2,48 grados y q2 de 67,98 grados la punta llega a (0,5; 0,3). A la derecha, el espacio de trabajo es un anillo entre 0,1 y 0,7 metros, y la tabla de Denavit-Hartenberg con theta igual a q, d igual a cero, a igual a l y alfa igual a cero." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a03d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a03d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a03d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a03d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL BRAZO PLANAR DE DOS ESLABONES</text>
+<rect x="20" y="44" width="520" height="400" rx="6" class="caja" />
+<path d="M70 380L530 380" class="ln" marker-end="url(#a03d3-m)" style="stroke:var(--muted);stroke-width:1.5"/>
+<path d="M90 400L90 80" class="ln" marker-end="url(#a03d3-m)" style="stroke:var(--muted);stroke-width:1.5"/>
+<text x="534" y="396" class="t t-b" text-anchor="start">x</text>
+<text x="98" y="80" class="t t-b" text-anchor="start">y</text>
+<path d="M90 380L249.85014188073526 373.0766958243333" class="ln" style="stroke:var(--ink);stroke-width:15;stroke-linecap:round"/>
+<path d="M90 380L249.85014188073526 373.0766958243333" class="ln" style="stroke:var(--accent);stroke-width:12;stroke-linecap:round"/>
+<path d="M249.85014188073526 373.0766958243333L289.98592576965865 259.9877093949659" class="ln" style="stroke:var(--ink);stroke-width:15;stroke-linecap:round"/>
+<path d="M249.85014188073526 373.0766958243333L289.98592576965865 259.9877093949659" class="ln" style="stroke:var(--accent);stroke-width:12;stroke-linecap:round"/>
+<circle cx="90" cy="380" r="8" class="caja" style="stroke-width:2.5"/>
+<circle cx="249.85014188073526" cy="373.0766958243333" r="8" class="caja" style="stroke-width:2.5"/>
+<circle cx="289.98592576965865" cy="259.9877093949659" r="7" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<path d="M249.85014188073526 373.0766958243333L339.85014188073524 369.1786862981678" class="ln ln-d"/>
+<path d="M309.85014188073524 370.5A60 60 0 0 0 272.3 316.5" class="ln" marker-end="url(#a03d3-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="315.85014188073524" y="351.0766958243333" class="t t-b" text-anchor="start" style="fill:var(--warm)">q₂</text>
+<path d="M150 380A60 60 0 0 0 149.9 377.4" class="ln" marker-end="url(#a03d3-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="160" y="396" class="t t-b" text-anchor="start" style="fill:var(--warm)">q₁</text>
+<text x="209.92507094036762" y="416" class="t t-s" text-anchor="middle">l₁ = 0,4 m</text>
+<text x="303.98592576965865" y="316.53220260964963" class="t t-s" text-anchor="start">l₂ = 0,3 m</text>
+<text x="299.98592576965865" y="247.98770939496592" class="t t-s t-b" text-anchor="start">punta (0,5; 0,3)</text>
+<text x="280" y="430" class="t t-s t-m" text-anchor="middle">q₁ = 2,48° y q₂ = 67,98° (codo abajo)</text>
+<rect x="560" y="44" width="320" height="400" rx="6" class="c-red" />
+<text x="720" y="70" class="t t-b" text-anchor="middle">Cinemática directa</text>
+<text x="720" y="100" class="t t-s t-mono" text-anchor="middle">x = l₁ cos q₁ + l₂ cos(q₁ + q₂)</text>
+<text x="720" y="120" class="t t-s t-mono" text-anchor="middle">y = l₁ sen q₁ + l₂ sen(q₁ + q₂)</text>
+<text x="720" y="140" class="t t-s t-mono" text-anchor="middle">φ = q₁ + q₂</text>
+<text x="720" y="178" class="t t-b" text-anchor="middle">Tabla de Denavit-Hartenberg</text>
+<text x="720" y="202" class="t t-s t-mono" text-anchor="middle" style="white-space:pre">i    θᵢ    dᵢ   aᵢ    αᵢ</text>
+<text x="720" y="220" class="t t-s t-mono" text-anchor="middle" style="white-space:pre">1    q₁    0    l₁    0</text>
+<text x="720" y="238" class="t t-s t-mono" text-anchor="middle" style="white-space:pre">2    q₂    0    l₂    0</text>
+<text x="720" y="276" class="t t-b" text-anchor="middle">Espacio de trabajo</text>
+<circle cx="720" cy="340" r="56" class="caja" style="fill:var(--c-red-s);stroke:var(--c-red);stroke-width:2"/>
+<circle cx="720" cy="340" r="8" class="caja" style="fill:var(--card);stroke:var(--c-red);stroke-width:2"/>
+<path d="M720 340L776 340" class="ln" style="stroke:var(--ink)"/>
+<text x="748" y="334" class="t t-s" text-anchor="middle">0,7</text>
+<text x="720" y="316" class="t t-s" text-anchor="middle" style="display:none">0,1</text>
+<text x="720" y="416" class="t t-s" text-anchor="middle">anillo de 0,1 a 0,7 m: |l₁ − l₂| ≤ r ≤ l₁ + l₂</text>
+</svg></div><figcaption><b>El brazo planar de dos eslabones.</b> Con <span class="math">q_1 = 2{,}48°</span> y <span class="math">q_2 = 67{,}98°</span> la punta llega a <span class="math">(0{,}5;\ 0{,}3)</span>. A la derecha, las ecuaciones de la cinemática directa, la tabla de Denavit-Hartenberg del brazo y su espacio de trabajo, un anillo.</figcaption></figure><div class="prose"><h3>El espacio de trabajo</h3><p>El <b>espacio de trabajo</b> (<i>workspace</i>) es el conjunto de puntos que la punta puede alcanzar. Con dos eslabones, la distancia <span class="math">r</span> de la punta a la base va de <span class="math">|l_1 - l_2|</span> (brazo doblado) a <span class="math">l_1 + l_2</span> (estirado): un <b>anillo</b> entre 0,1 y 0,7 m, de área <span class="math">\pi(0{,}7^2 - 0{,}1^2) = 1{,}508</span> m². Fuera del anillo no se llega, sin importar los ángulos. Con tres eslabones el alcance máximo sube a 0,8 m y el mínimo baja a cero: la punta puede volver a la base. Los límites mecánicos de cada articulación (un codo no gira 360°) recortan el anillo más todavía.</p></div><div class="lab" id="03-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Mueve las articulaciones de un brazo de dos o tres eslabones y mira dónde queda su punta</h3></div><p class="hint">Con los controles deslizantes cambia q₁, q₂ y, con tres eslabones, q₃, y compara la lectura con las fórmulas del capítulo: con (30°; 50°) la punta está en (0,399; 0,495). Pulsa «Alcanzar (0,5; 0,3) con el codo abajo» y después «con el codo arriba»: dos configuraciones muy distintas con la misma punta. Pulsa «Brazo estirado» y mira que la punta queda sobre el borde gris del espacio de trabajo. Activa los marcos de Denavit-Hartenberg y verifica que el último es el de la punta. Cambia a tres eslabones y mueve q₃: la posición de la punta cambia y su orientación, también.</p><style>
+[id="03-lab-1"] #r3l1-c{width:100%;max-width:640px;height:auto;aspect-ratio:4/3;border:1px solid var(--line)}
+[id="03-lab-1"] .r3l1-nota{font:500 .8rem var(--f-display);color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Eslabones
+    <select id="r3l1-n" aria-label="Cantidad de eslabones del brazo">
+      <option value="2" selected>Dos (l₁ = 0,4 m, l₂ = 0,3 m)</option>
+      <option value="3">Tres (l₃ = 0,1 m)</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <label class="ctl">q₁, la articulación de la base <output id="r3l1-q1-o">30,00°</output><input id="r3l1-q1" type="range" min="-180" max="180" step="0.01" value="30" aria-label="Ángulo de la primera articulación en grados"></label>
+  <label class="ctl">q₂, el codo <output id="r3l1-q2-o">50,00°</output><input id="r3l1-q2" type="range" min="-180" max="180" step="0.01" value="50" aria-label="Ángulo de la segunda articulación en grados"></label>
+  <label class="ctl" id="r3l1-q3-l">q₃, la muñeca <output id="r3l1-q3-o">0,00°</output><input id="r3l1-q3" type="range" min="-180" max="180" step="0.01" value="0" aria-label="Ángulo de la tercera articulación en grados"></label>
+</div>
+<div class="opciones">
+  <label><span><input type="checkbox" id="r3l1-esp" checked> Mostrar el espacio de trabajo</span></label>
+  <label><span><input type="checkbox" id="r3l1-dh"> Mostrar los marcos de Denavit-Hartenberg</span></label>
+  <label><span><input type="checkbox" id="r3l1-obj" checked> Mostrar el punto (0,5; 0,3)</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r3l1-abajo">Alcanzar (0,5; 0,3) con el codo abajo</button>
+  <button type="button" id="r3l1-arriba">Alcanzar (0,5; 0,3) con el codo arriba</button>
+  <button type="button" id="r3l1-ext">Brazo estirado (q₂ = 0)</button>
+</div>
+<canvas id="r3l1-c" width="640" height="480" role="img" aria-label="Brazo planar de dos o tres eslabones visto desde arriba, con su base en el centro, la punta marcada, el espacio de trabajo en gris y el punto de ejemplo (0,5; 0,3)"></canvas>
+<span class="r3l1-nota">El rastro azul muestra por dónde pasó la punta al mover los controles.</span>
+<div class="readout texto" id="r3l1-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>La convención de Denavit-Hartenberg</h2><div class="prose"><p>Para un brazo con muchas articulaciones, la suma de vectores se vuelve engorrosa. La alternativa es lo que vimos en el capítulo 2: <b>una transformación por eslabón, y multiplicar</b>. La pose de la punta respecto de la base es</p><div class="math-display">T = A_1(q_1)\,A_2(q_2) \cdots A_n(q_n),</div><p>con <span class="math">A_i</span> la matriz que lleva del marco <span class="math">i-1</span> al marco <span class="math">i</span>. Para que todas las <span class="math">A_i</span> tengan la misma forma, <b>Denavit y Hartenberg</b> (1955) propusieron una regla: poner los marcos de modo que pasar de uno al siguiente requiera solo <b>cuatro números</b>, <span class="math">(\theta_i, d_i, a_i, \alpha_i)</span>, en cuatro movimientos:</p><ol class="steps"><li><span>girar <span class="math">\theta_i</span> alrededor de <span class="math">z_{i-1}</span>;</span></li><li><span>desplazarse <span class="math">d_i</span> a lo largo de <span class="math">z_{i-1}</span>;</span></li><li><span>desplazarse <span class="math">a_i</span> a lo largo del nuevo eje <span class="math">x_i</span>;</span></li><li><span>girar <span class="math">\alpha_i</span> alrededor de <span class="math">x_i</span>.</span></li></ol><p>La matriz de cada eslabón es el producto <span class="math">A_i = R_z(\theta_i)\,T_z(d_i)\,T_x(a_i)\,R_x(\alpha_i)</span>, y multiplicando se obtiene</p><div class="math-display">A_i = \begin{pmatrix} \cos\theta_i &amp; -\sin\theta_i\cos\alpha_i &amp; \sin\theta_i\sin\alpha_i &amp; a_i\cos\theta_i \\ \sin\theta_i &amp; \cos\theta_i\cos\alpha_i &amp; -\cos\theta_i\sin\alpha_i &amp; a_i\sin\theta_i \\ 0 &amp; \sin\alpha_i &amp; \cos\alpha_i &amp; d_i \\ 0 &amp; 0 &amp; 0 &amp; 1 \end{pmatrix}.</div><p>En una articulación rotacional la variable es <span class="math">\theta_i</span> (los otros tres números son fijos y salen de la geometría del brazo); en una prismática, <span class="math">d_i</span>. Un brazo se describe entonces con una <b>tabla</b> de <span class="math">n</span> filas y cuatro columnas. Para el brazo planar, todos los ejes <span class="math">z</span> son paralelos (sale de la hoja), así que <span class="math">d_i = 0</span> y <span class="math">\alpha_i = 0</span>:</p><div class="tbl"><table><thead><tr><th><span class="math">i</span></th><th><span class="math">\theta_i</span></th><th><span class="math">d_i</span></th><th><span class="math">a_i</span></th><th><span class="math">\alpha_i</span></th></tr></thead><tbody><tr><td>1</td><td><span class="math">q_1</span></td><td>0</td><td><span class="math">l_1</span></td><td>0</td></tr><tr><td>2</td><td><span class="math">q_2</span></td><td>0</td><td><span class="math">l_2</span></td><td>0</td></tr></tbody></table></div><p>y <span class="math">A_i</span> queda en un giro más una traslación a lo largo del eslabón girado, la matriz homogénea del capítulo 2. Multiplicar <span class="math">A_1 A_2</span> reproduce las fórmulas de <span class="math">x</span> e <span class="math">y</span> de arriba (en la práctica de este capítulo se comprueba numéricamente). La convención tiene variantes: la «modificada» (de Craig) cambia el orden de los cuatro pasos, y hay que saber cuál usa el libro o el fabricante antes de copiar una tabla.</p></div><figure class="fig fig-esquema" id="03-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 520" style="min-width:760px" role="img" aria-label="La convención de Denavit-Hartenberg. Cada eslabón se describe con cuatro parámetros que llevan el marco i-1 al marco i en cuatro pasos: theta, un giro alrededor del eje z anterior; d, un desplazamiento a lo largo de ese eje z; a, un desplazamiento a lo largo del nuevo eje x; y alfa, un giro alrededor de ese nuevo eje x. El producto de las cuatro transformaciones es la matriz A de cada eslabón." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a03d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a03d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a03d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a03d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">DENAVIT-HARTENBERG: CUATRO NÚMEROS POR ESLABÓN</text>
+<rect x="20" y="44" width="205" height="230" rx="6" class="caja" />
+<text x="122" y="68" class="t t-b" text-anchor="middle">1  θᵢ</text>
+<circle cx="122" cy="168" r="5" class="caja" style="fill:var(--ink)"/>
+<path d="M122 168L192 168" class="ln" marker-end="url(#a03d2-m)" style="stroke:var(--muted);stroke-width:2"/>
+<text x="196" y="182" class="t t-s" text-anchor="start">xᵢ₋₁</text>
+<path d="M122 168L177 123" class="ln" marker-end="url(#a03d2-w)" style="stroke:var(--warm);stroke-width:2.5"/>
+<text x="180" y="118" class="t t-s" text-anchor="start">xᵢ</text>
+<path d="M162 168A40 40 0 0 0 153.1 142.8" class="ln" marker-end="url(#a03d2-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="170" y="158" class="t t-b" text-anchor="start">θ</text>
+<text x="112" y="198" class="t t-s t-m" text-anchor="end">(z hacia ti)</text>
+<text x="122" y="240" class="t t-s" text-anchor="middle">gira alrededor de zᵢ₋₁</text>
+<text x="122" y="258" class="t t-s t-m" text-anchor="middle">el ángulo de la articulación</text>
+<rect x="235" y="44" width="205" height="230" rx="6" class="caja" />
+<text x="337" y="68" class="t t-b" text-anchor="middle">2  dᵢ</text>
+<path d="M297 238L297 98" class="ln" marker-end="url(#a03d2-m)" style="stroke:var(--muted);stroke-width:2"/>
+<text x="303" y="102" class="t t-s" text-anchor="start">zᵢ₋₁</text>
+<circle cx="297" cy="208" r="4" class="caja" style="fill:var(--ink)"/>
+<circle cx="297" cy="148" r="4" class="caja" style="fill:var(--ink)"/>
+<path d="M297 208L367 208" class="ln ln-d"/>
+<path d="M297 148L367 148" class="ln ln-d"/>
+<path d="M357 206L357 150" class="ln" marker-end="url(#a03d2-g)" marker-start="url(#a03d2-g)" style="stroke:var(--good);stroke-width:2.5"/>
+<text x="365" y="180" class="t t-b" text-anchor="start" style="fill:var(--good)">d</text>
+<text x="337" y="240" class="t t-s" text-anchor="middle">baja o sube a lo largo de zᵢ₋₁</text>
+<text x="337" y="258" class="t t-s t-m" text-anchor="middle">la longitud, si es prismática</text>
+<rect x="450" y="44" width="205" height="230" rx="6" class="caja" />
+<text x="552" y="68" class="t t-b" text-anchor="middle">3  aᵢ</text>
+<path d="M482 168L628 168" class="ln" marker-end="url(#a03d2-m)" style="stroke:var(--muted);stroke-width:2"/>
+<text x="622" y="184" class="t t-s" text-anchor="end">xᵢ</text>
+<circle cx="512" cy="168" r="4" class="caja" style="fill:var(--ink)"/>
+<circle cx="592" cy="168" r="4" class="caja" style="fill:var(--ink)"/>
+<path d="M512 144L592 144" class="ln" marker-end="url(#a03d2-a)" marker-start="url(#a03d2-a)" style="stroke:var(--accent);stroke-width:2.5"/>
+<path d="M512 140L512 166" class="ln ln-d"/>
+<path d="M592 140L592 166" class="ln ln-d"/>
+<text x="552" y="134" class="t t-b" text-anchor="middle" style="fill:var(--accent)">a</text>
+<text x="552" y="240" class="t t-s" text-anchor="middle">avanza a lo largo de xᵢ</text>
+<text x="552" y="258" class="t t-s t-m" text-anchor="middle">la longitud del eslabón</text>
+<rect x="665" y="44" width="205" height="230" rx="6" class="caja" />
+<text x="767" y="68" class="t t-b" text-anchor="middle">4  αᵢ</text>
+<path d="M697 168L837 168" class="ln" marker-end="url(#a03d2-m)" style="stroke:var(--muted);stroke-width:2"/>
+<text x="837" y="184" class="t t-s" text-anchor="end">xᵢ</text>
+<path d="M767 168L767 108" class="ln" marker-end="url(#a03d2-m)" style="stroke:var(--muted);stroke-width:2"/>
+<text x="773" y="112" class="t t-s" text-anchor="start">zᵢ₋₁</text>
+<path d="M767 168L805 122" class="ln" marker-end="url(#a03d2-w)" style="stroke:var(--warm);stroke-width:2.5"/>
+<text x="809" y="120" class="t t-s" text-anchor="start">zᵢ</text>
+<path d="M767 132A36 36 0 0 1 790.1 140.4" class="ln" marker-end="url(#a03d2-w)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="755" y="130" class="t t-b" text-anchor="end">α</text>
+<text x="767" y="240" class="t t-s" text-anchor="middle">gira alrededor de xᵢ</text>
+<text x="767" y="258" class="t t-s t-m" text-anchor="middle">la torsión entre los ejes</text>
+<rect x="20" y="292" width="860" height="210" rx="6" class="c-fis" />
+<text x="450" y="316" class="t t-b" text-anchor="middle">Un eslabón son cuatro movimientos seguidos; su matriz es el producto de las cuatro</text>
+<text x="450" y="342" class="t t-mono t-b" text-anchor="middle">Aᵢ = Rz(θᵢ) · Tz(dᵢ) · Tx(aᵢ) · Rx(αᵢ)</text>
+<text x="450" y="378" class="t t-mono t-s" text-anchor="middle" style="white-space:pre">⎡ cos θ   −sen θ cos α    sen θ sen α    a cos θ ⎤</text>
+<text x="450" y="396" class="t t-mono t-s" text-anchor="middle" style="white-space:pre">⎢ sen θ    cos θ cos α   −cos θ sen α    a sen θ ⎥</text>
+<text x="450" y="414" class="t t-mono t-s" text-anchor="middle" style="white-space:pre">⎢   0           sen α            cos α             d     ⎥</text>
+<text x="450" y="432" class="t t-mono t-s" text-anchor="middle" style="white-space:pre">⎣   0             0                  0               1     ⎦</text>
+<text x="450" y="468" class="t t-s" text-anchor="middle">T = A₁ A₂ … Aₙ da la pose de la punta; en el brazo planar, α = 0 y d = 0 y queda un giro y una traslación por eslabón.</text>
+<text x="450" y="488" class="t t-s t-m" text-anchor="middle">Denavit y Hartenberg la propusieron en 1955; hay otra versión («modificada», de Craig) que cambia el orden de los cuatro pasos.</text>
+</svg></div><figcaption><b>Denavit-Hartenberg.</b> Los cuatro movimientos que llevan del marco <span class="math">i-1</span> al marco <span class="math">i</span> (el giro <span class="math">\theta</span>, el desplazamiento <span class="math">d</span>, el desplazamiento <span class="math">a</span> y el giro <span class="math">\alpha</span>) y la matriz que sale de multiplicarlos.</figcaption></figure><div class="prose"><h3>Tres eslabones y la orientación de la punta</h3><p>Con la muñeca (<span class="math">l_3 = 0{,}1</span> m) hay una fila más con <span class="math">a_3 = l_3</span>. La posición de la punta es la suma de tres vectores y su <b>orientación</b> es la suma de los tres ángulos, <span class="math">\varphi = q_1 + q_2 + q_3</span>. Con <span class="math">q = (30°,\ 45°,\ -20°)</span>, las articulaciones quedan en <span class="math">(0{,}346;\ 0{,}200)</span> y <span class="math">(0{,}424;\ 0{,}490)</span>, la punta en <span class="math">(0{,}481;\ 0{,}572)</span> y <span class="math">\varphi = 55°</span>. Ahora una tarea puede pedir posición y orientación a la vez (por ejemplo, apuntar una cámara), lo que en dos dimensiones exige tres articulaciones.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Calcula la cinemática directa de un brazo planar con Denavit-Hartenberg y dibuja su espacio de trabajo</h3></div><p>Necesitas la carpeta <code>robotica</code> del capítulo 1, con el entorno activado y NumPy instalado.</p><ol class="steps"><li><span>Guarda este script como <code>brazo.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""brazo.py: cinemática directa de un brazo planar con la convención de Denavit-Hartenberg.</span>
+<span class="ln"></span>
+<span class="ln">Uso:</span>
+<span class="ln">    python brazo.py            imprime la punta del brazo para algunos ángulos y el tamaño del espacio de trabajo</span>
+<span class="ln">    python brazo.py --png      además guarda brazo.png: el brazo y su espacio de trabajo</span>
+<span class="ln">Necesita:  pip install numpy matplotlib</span>
+<span class="ln">"""</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">L = (0.4, 0.3, 0.1)       # eslabones l1, l2, l3 en metros (los del curso)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def dh(theta, d, a, alfa):</span>
+<span class="ln">    """Matriz homogénea 4 x 4 de un eslabón con los parámetros de Denavit-Hartenberg (versión estándar)."""</span>
+<span class="ln">    ct, st, ca, sa = np.cos(theta), np.sin(theta), np.cos(alfa), np.sin(alfa)</span>
+<span class="ln">    return np.array([[ct, -st * ca,  st * sa, a * ct],</span>
+<span class="ln">                     [st,  ct * ca, -ct * sa, a * st],</span>
+<span class="ln">                     [0.0,      sa,       ca,      d],</span>
+<span class="ln">                     [0.0,     0.0,      0.0,    1.0]])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def directa(q, l=L):</span>
+<span class="ln">    """Cinemática directa del brazo planar de len(q) eslabones. q en radianes, ángulos relativos.</span>
+<span class="ln">    Devuelve las posiciones de las articulaciones (cada fila x, y) y la matriz de la punta."""</span>
+<span class="ln">    T = np.eye(4)</span>
+<span class="ln">    puntos = [T[:2, 3].copy()]</span>
+<span class="ln">    for qi, li in zip(q, l):</span>
+<span class="ln">        T = T @ dh(qi, 0.0, li, 0.0)         # cada eslabón: theta = qi, d = 0, a = li, alfa = 0</span>
+<span class="ln">        puntos.append(T[:2, 3].copy())</span>
+<span class="ln">    return np.array(puntos), T</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def directa_planar(q, l=L):</span>
+<span class="ln">    """La misma cuenta sin matrices: suma de vectores con el ángulo acumulado."""</span>
+<span class="ln">    a = np.cumsum(q)</span>
+<span class="ln">    return np.array([np.sum(np.array(l[:len(q)]) * np.cos(a)), np.sum(np.array(l[:len(q)]) * np.sin(a))]), a[-1]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    q2 = np.radians([2.48, 67.98])</span>
+<span class="ln">    _, T = directa(q2)</span>
+<span class="ln">    print("Dos eslabones, q = (2,48; 67,98) grados -&gt; punta en", np.round(T[:2, 3], 3), "m (codo abajo)")</span>
+<span class="ln">    q2b = np.radians([59.45, -67.98])</span>
+<span class="ln">    print("Dos eslabones, q = (59,45; -67,98) grados -&gt; punta en", np.round(directa(q2b)[1][:2, 3], 3), "m (codo arriba)")</span>
+<span class="ln"></span>
+<span class="ln">    q3 = np.radians([30, 45, -20])</span>
+<span class="ln">    pts, T3 = directa(q3)</span>
+<span class="ln">    xy, phi = directa_planar(q3)</span>
+<span class="ln">    print("\nTres eslabones, q = (30, 45, -20) grados")</span>
+<span class="ln">    print("articulaciones:\n", np.round(pts, 4))</span>
+<span class="ln">    print("matriz de la punta:\n", np.round(T3, 4))</span>
+<span class="ln">    print("por matrices:", np.round(T3[:2, 3], 4), " por suma de vectores:", np.round(xy, 4),</span>
+<span class="ln">          " orientación de la punta:", round(float(np.degrees(phi)), 1), "grados")</span>
+<span class="ln"></span>
+<span class="ln">    # Espacio de trabajo: muestrear los ángulos y mirar a qué distancia del origen queda la punta</span>
+<span class="ln">    q = np.linspace(-np.pi, np.pi, 361)</span>
+<span class="ln">    Q1, Q2 = np.meshgrid(q, q)</span>
+<span class="ln">    x2 = L[0] * np.cos(Q1) + L[1] * np.cos(Q1 + Q2)</span>
+<span class="ln">    y2 = L[0] * np.sin(Q1) + L[1] * np.sin(Q1 + Q2)</span>
+<span class="ln">    r2 = np.hypot(x2, y2)</span>
+<span class="ln">    print(f"\nDos eslabones: la punta queda entre {r2.min():.3f} y {r2.max():.3f} m del origen (teoría: {abs(L[0] - L[1]):.1f} y {L[0] + L[1]:.1f})")</span>
+<span class="ln">    print(f"Área del anillo: {np.pi * ((L[0] + L[1]) ** 2 - (L[0] - L[1]) ** 2):.3f} m2")</span>
+<span class="ln">    print(f"Tres eslabones: alcance máximo {sum(L):.1f} m; el mínimo es {max(0.0, L[0] - L[1] - L[2]):.1f} m (llega hasta la base)")</span>
+<span class="ln"></span>
+<span class="ln">    if "--png" in sys.argv:</span>
+<span class="ln">        import matplotlib</span>
+<span class="ln">        matplotlib.use("Agg")</span>
+<span class="ln">        import matplotlib.pyplot as plt</span>
+<span class="ln"></span>
+<span class="ln">        fig, ax = plt.subplots(figsize=(6, 6))</span>
+<span class="ln">        ax.scatter(x2.ravel()[::40], y2.ravel()[::40], s=1, color="#9fb7e8")</span>
+<span class="ln">        for qq, c in ((q2, "#2a6fdb"), (q2b, "#e08e0b")):</span>
+<span class="ln">            p, _ = directa(qq)</span>
+<span class="ln">            ax.plot(p[:, 0], p[:, 1], "-o", color=c)</span>
+<span class="ln">        ax.plot(0.5, 0.3, "kx")</span>
+<span class="ln">        ax.set_aspect("equal")</span>
+<span class="ln">        ax.set_title("Brazo de dos eslabones: el espacio de trabajo es un anillo")</span>
+<span class="ln">        fig.savefig("brazo.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">        print("Listo: brazo.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 81 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo (si la consola muestra mal las tildes en Windows, escribe antes <code>$env:PYTHONIOENCODING = "utf-8"</code>):</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python brazo.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia los valores de la tupla <code>L</code> (las longitudes de los eslabones) o los ángulos de la sección de tres eslabones, vuelve a ejecutar y compara con una suma de vectores hecha a mano.</span></li></ol><p><b>Qué observar:</b> con (2,48°; 67,98°) y con (59,45°; −67,98°) el resultado es el mismo, <code>[0.5 0.3]</code>: el codo abajo y el codo arriba. Con tres eslabones, la multiplicación de matrices y la suma de vectores dan <code>[0.4814 0.5717]</code> y la orientación es de 55°. El espacio de trabajo de dos eslabones es el anillo de 0,100 a 0,700 m y 1,508 m² de área. Con tres eslabones el alcance máximo es 0,8 m y el mínimo es cero: la punta llega hasta la base.</p></div></section>
+<section><h2>De las ruedas a la pose: tracción diferencial y el uniciclo</h2><div class="prose"><p>La aspiradora no tiene brazo: tiene <b>dos ruedas motrices</b> a los lados, separadas <span class="math">b = 0{,}23</span> m, y una rueda libre. Es la <b>tracción diferencial</b> (<i>differential drive</i>), la más común en robots pequeños de interior. Si las dos ruedas giran igual, el robot avanza recto; si una va más rápido, gira hacia el lado de la lenta; si giran en sentidos contrarios, gira en el sitio.</p></div><div class="analogia"><b>Imagínalo así</b><p>Es como empujar un carrito de supermercado por los dos extremos de una barra: si empujas igual con las dos manos, avanza recto; si empujas más con la derecha, gira a la izquierda. Lo que importa es el promedio de las dos manos (cuánto avanza) y su diferencia (cuánto gira).</p></div><div class="prose"><p>Si <span class="math">v_I</span> y <span class="math">v_D</span> son las velocidades de las ruedas izquierda y derecha sobre el piso (m/s), el centro del robot avanza con la <b>velocidad lineal</b> <span class="math">v</span> y el cuerpo gira con la <b>velocidad angular</b> <span class="math">\omega</span>:</p><div class="math-display">v = \frac{v_D + v_I}{2}, \qquad \omega = \frac{v_D - v_I}{b} .</div><p>La primera es un promedio. La segunda sale de que, vistas desde el centro, una rueda va <span class="math">\omega b/2</span> por delante y la otra por detrás. La inversa, la que usa el controlador para mandar comandos a los motores, es <span class="math">v_I = v - \omega b/2</span> y <span class="math">v_D = v + \omega b/2</span>. Con <span class="math">v_I = 0{,}2</span> y <span class="math">v_D = 0{,}3</span> m/s, <span class="math">v = 0{,}25</span> m/s y <span class="math">\omega = 0{,}1/0{,}23 = 0{,}435</span> rad/s: el robot describe un círculo de radio <span class="math">R = v/\omega = 0{,}575</span> m alrededor del <b>centro instantáneo de curvatura</b> (ICC, <i>Instantaneous Center of Curvature</i>), un punto sobre la línea de los ejes de las ruedas, a la izquierda de la rueda lenta.</p><p>El modelo resultante es el <b>uniciclo</b> (<i>unicycle</i>): un robot con una velocidad hacia adelante y una de giro, olvidando las ruedas. Con la pose <span class="math">(x, y, \theta)</span>,</p><div class="math-display">\dot x = v\cos\theta, \qquad \dot y = v\sin\theta, \qquad \dot\theta = \omega .</div><p>Es el modelo de la aspiradora para el control, la planificación y la simulación de todo el curso. Dos casos particulares permiten comprobarlo: con <span class="math">v_I = v_D</span> es <span class="math">\omega = 0</span> y va recto, y con <span class="math">v_I = -v_D</span> es <span class="math">v = 0</span> y gira en el sitio. Con los límites del curso (<span class="math">v_{max} = 0{,}30</span> m/s, <span class="math">\omega_{max} = 2{,}0</span> rad/s), un giro en el sitio a <span class="math">\omega_{max}</span> exige que cada rueda vaya a <span class="math">\omega_{max}\,b/2 = 0{,}23</span> m/s.</p><p>Para <b>integrar</b> el modelo en pasos <span class="math">\Delta t</span> (el simulador del curso usa 0,05 s, a 20 Hz) basta, si <span class="math">\omega</span> es casi cero, con avanzar en línea recta. Cuando no lo es, el robot recorre un <b>arco</b> y se usa la regla del punto medio: se avanza <span class="math">\Delta s = v\,\Delta t</span> en la dirección promedio <span class="math">\theta + \Delta\theta/2</span> del paso, con <span class="math">\Delta\theta = \omega\,\Delta t</span>. Es una aproximación de segundo orden: avanza <span class="math">\Delta s</span> en línea recta en vez de la cuerda del arco, que es un poco más corta, con un error relativo de unos <span class="math">\Delta\theta^2/24</span> (con los pasos de 0,05 s y <span class="math">\omega_{max}</span> son 0,04 %). La fórmula exacta del arco, que usa el script <code>casa.py</code>, da el mismo resultado a la precisión del curso.</p></div><figure class="fig fig-esquema" id="03-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:760px" role="img" aria-label="Tracción diferencial y modelo del uniciclo. La aspiradora vista desde arriba con sus dos ruedas separadas b igual a 0,23 metros, que van a velocidades vI y vD. La velocidad del centro es v, el promedio de las dos, y el giro es omega, su diferencia entre b. Si las ruedas van a 0,2 y 0,3 metros por segundo, v vale 0,25 m/s, omega 0,435 rad/s y el robot describe un círculo de radio 0,575 m alrededor del centro instantáneo de curvatura. A la derecha, las ecuaciones del uniciclo y tres casos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a03d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a03d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a03d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a03d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">TRACCIÓN DIFERENCIAL: DE DOS RUEDAS A (V, Ω)</text>
+<rect x="20" y="44" width="500" height="410" rx="6" class="caja" />
+<circle cx="250" cy="320" r="70" class="caja" style="fill:var(--c-red-s);stroke:var(--c-red);stroke-width:2"/>
+<rect x="170" y="302" width="20" height="36" rx="3" class="caja" style="fill:var(--ink)"/>
+<rect x="310" y="302" width="20" height="36" rx="3" class="caja" style="fill:var(--ink)"/>
+<path d="M180 300L180 250" class="ln" marker-end="url(#a03d4-g)" style="stroke:var(--good);stroke-width:3"/>
+<text x="172" y="244" class="t t-s t-b" text-anchor="end" style="fill:var(--good)">v_I = 0,2</text>
+<path d="M320 300L320 215" class="ln" marker-end="url(#a03d4-g)" style="stroke:var(--good);stroke-width:3"/>
+<text x="328" y="210" class="t t-s t-b" text-anchor="start" style="fill:var(--good)">v_D = 0,3</text>
+<path d="M250 320L250 234" class="ln" marker-end="url(#a03d4-a)" style="stroke:var(--accent);stroke-width:3.5"/>
+<text x="258" y="240" class="t t-s t-b" text-anchor="start" style="fill:var(--accent)">v = 0,25 m/s</text>
+<path d="M180 372L320 372" class="ln" marker-end="url(#a03d4-m)" marker-start="url(#a03d4-m)"/>
+<text x="250" y="394" class="t t-s" text-anchor="middle">b = 0,23 m</text>
+<circle cx="250" cy="320" r="4" class="caja" style="fill:var(--ink)"/>
+<circle cx="75.00000000000003" cy="320" r="6" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<text x="75.00000000000003" y="342" class="t t-s t-b" text-anchor="middle" style="fill:var(--warm)">ICC</text>
+<path d="M83.00000000000003 320L248 320" class="ln ln-d" style="stroke:var(--warm);stroke-width:2"/>
+<text x="130.00000000000003" y="312" class="t t-s" text-anchor="middle" style="fill:var(--warm)">R = 0,575 m</text>
+<path d="M250 210A175 175 0 0 0 241.4 155.9" class="ln" style="stroke:none"/>
+<text x="250" y="436" class="t t-s t-b" text-anchor="middle">ω = (v_D − v_I)/b = 0,1/0,23 = 0,435 rad/s</text>
+<rect x="540" y="44" width="340" height="410" rx="6" class="c-red" />
+<text x="710" y="70" class="t t-b" text-anchor="middle">El uniciclo</text>
+<text x="710" y="100" class="t t-mono" text-anchor="middle">v = (v_D + v_I) / 2</text>
+<text x="710" y="122" class="t t-mono" text-anchor="middle">ω = (v_D − v_I) / b</text>
+<text x="710" y="168" class="t t-mono" text-anchor="middle">ẋ = v cos θ</text>
+<text x="710" y="190" class="t t-mono" text-anchor="middle">ẏ = v sen θ</text>
+<text x="710" y="212" class="t t-mono" text-anchor="middle">θ̇ = ω</text>
+<text x="710" y="250" class="t t-mono t-s" text-anchor="middle" style="white-space:pre">inversa:  v_I = v − ω b/2</text>
+<text x="710" y="270" class="t t-mono t-s" text-anchor="middle" style="white-space:pre">              v_D = v + ω b/2</text>
+<text x="710" y="308" class="t t-b" text-anchor="middle">Tres casos</text>
+<rect x="560" y="326" width="300" height="32" rx="6" class="caja" />
+<text x="576" y="347" class="t t-s t-mono" text-anchor="start">v_I = v_D</text>
+<text x="700" y="347" class="t t-s" text-anchor="start">va recto (ω = 0)</text>
+<rect x="560" y="366" width="300" height="32" rx="6" class="caja" />
+<text x="576" y="387" class="t t-s t-mono" text-anchor="start">v_I = −v_D</text>
+<text x="700" y="387" class="t t-s" text-anchor="start">gira en el sitio (v = 0)</text>
+<rect x="560" y="406" width="300" height="32" rx="6" class="caja" />
+<text x="576" y="427" class="t t-s t-mono" text-anchor="start">v_I = 0</text>
+<text x="700" y="427" class="t t-s" text-anchor="start">pivota sobre la rueda izquierda</text>
+</svg></div><figcaption><b>Tracción diferencial.</b> La aspiradora vista desde arriba, con sus ruedas a 0,23 m. Con <span class="math">v_I = 0{,}2</span> y <span class="math">v_D = 0{,}3</span> m/s, el centro avanza a 0,25 m/s, el robot gira a 0,435 rad/s y traza un círculo de 0,575 m de radio alrededor del ICC. A la derecha, las ecuaciones del uniciclo y tres casos.</figcaption></figure></section>
+<section><h2>Odometría: contar vueltas de rueda para saber dónde estás</h2><div class="prose"><p>La odometría estima la pose del robot sumando sus pequeños movimientos. Cada rueda tiene un <b>codificador</b> (<i>encoder</i>) que cuenta pulsos mientras gira; en el robot del curso, 360 pulsos por vuelta de una rueda de 3,5 cm de radio, es decir, <span class="math">2\pi \cdot 0{,}035/360 = 0{,}000611</span> m por pulso. En cada paso de 0,05 s, el robot lee los pulsos <span class="math">n_I</span> y <span class="math">n_D</span> y calcula:</p><div class="math-display">\Delta s_I = 0{,}000611\,n_I, \quad \Delta s_D = 0{,}000611\,n_D, \quad \Delta s = \frac{\Delta s_D + \Delta s_I}{2}, \quad \Delta\theta = \frac{\Delta s_D - \Delta s_I}{b},</div><p>y actualiza la pose; con pasos de 0,05 s la regla del punto medio basta (el script de la práctica usa la fórmula exacta del arco, <code>mover</code> de <code>casa.py</code>, y da prácticamente lo mismo):</p><div class="math-display">x \mathrel{+}= \Delta s\cos(\theta + \tfrac{\Delta\theta}{2}), \qquad y \mathrel{+}= \Delta s\sin(\theta + \tfrac{\Delta\theta}{2}), \qquad \theta \mathrel{+}= \Delta\theta .</div><p>Es la cinemática directa del uniciclo, repetida a 20 Hz. Se llama también <i>dead reckoning</i> (navegación a estima): el método de los navegantes antiguos, que sumaban rumbo y velocidad sin ver la costa.</p><p>El problema es que <b>cada paso suma su error al de todos los anteriores</b>, y nada lo corrige. Las fuentes de error son sistemáticas o aleatorias:</p><ul><li><b>Radios distintos de los nominales.</b> Si la rueda derecha mide 1 % más que la izquierda, el robot cree ir recto mientras da una curva suave. Es un error <b>sistemático</b>: se repite igual en cada vuelta y se suma.</li><li><b>Separación entre ruedas incorrecta.</b> El valor de <span class="math">b</span> afecta cada giro: si la separación real es 2 % mayor de lo que el robot cree, el robot <b>sobreestima</b> cada giro, porque calcula <span class="math">\Delta\theta = \Delta s / b</span> con una <span class="math">b</span> menor que la real (por eso el error de rumbo de la tabla es negativo).</li><li><b>Deslizamiento</b> de las ruedas sobre el piso (alfombra, polvo, un escalón pequeño): la rueda gira pero el robot no avanza todo lo que el codificador dice. Es <b>aleatorio</b>.</li><li><b>Resolución:</b> un pulso son 0,611 mm, un error pequeño por paso que la mayoría de las veces se promedia.</li></ul><p>Y el error de <b>orientación</b> pesa más que el de posición, porque un error de rumbo de 1° desvía la posición 1,7 cm por cada metro recorrido, y esa desviación sigue creciendo.</p><p>Para medirlo, la práctica corre la misma vuelta (14,8 m en 57,4 s, un rectángulo con giros de 90°) con cada error por separado, y el laboratorio deja jugar con ellos. Con cada fuente sola, al cerrar la vuelta, los errores son:</p><div class="tbl"><table><thead><tr><th>Fuente de error</th><th>Error de posición</th><th>Error de rumbo</th></tr></thead><tbody><tr><td>Ruedas perfectas</td><td>0,00 m</td><td>−0,1°</td></tr><tr><td>Deslizamiento al azar, σ = 3 %</td><td>0,24 m</td><td>−2,0°</td></tr><tr><td>Separación entre ruedas, 2 %</td><td>0,33 m</td><td>−5,4°</td></tr><tr><td>Radios con 1 % de diferencia</td><td>1,54 m</td><td>36,8°</td></tr><tr><td>Las tres juntas</td><td>1,08 m</td><td>28,9°</td></tr></tbody></table></div><p>Una diferencia de apenas 1 % entre los radios de las ruedas, difícil de ver a simple vista, deja a la aspiradora a un metro y medio de donde cree estar, mirando casi 37° para otro lado. <b>La odometría es excelente a corto plazo y no es confiable a largo plazo.</b> Por eso hace falta corregirla con otras mediciones: el lidar y el mapa (capítulos <a href="08-filtro-de-kalman.html">8</a> y <a href="09-filtro-de-particulas.html">9</a>) y, en la cadena de marcos del capítulo 2, la transformación <code>map → odom</code> que absorbe lo que la odometría acumuló.</p></div><figure class="fig fig-esquema" id="03-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 500" style="min-width:760px" role="img" aria-label="La odometría como proceso. Los codificadores cuentan pulsos de cada rueda; cada pulso son 0,000611 metros; de los pulsos salen el avance de cada rueda, de ahí el avance y el giro del centro y con ellos se actualiza la pose. El error se acumula en cada paso. Abajo, el error al cerrar una vuelta de 14,8 metros con cada fuente de error por separado: radios con 1 por ciento de diferencia dan 1,54 metros y 36,8 grados; la separación entre ruedas con 2 por ciento de error, 0,33 metros; el deslizamiento de 3 por ciento, 0,24 metros; las tres juntas, 1,08 metros y 28,9 grados." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a03d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a03d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a03d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a03d5-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">ODOMETRÍA: INTEGRAR LAS RUEDAS Y ACUMULAR EL ERROR</text>
+<rect x="20" y="54" width="200" height="100" rx="6" class="c-fis" />
+<text x="120" y="80" class="t t-b" text-anchor="middle">Pulsos</text>
+<text x="120" y="108" class="t t-s t-mono" text-anchor="middle">n_I, n_D por paso</text>
+<text x="120" y="128" class="t t-s t-mono" text-anchor="middle">0,000611 m cada uno</text>
+<path d="M221 104L239 104" class="ln" marker-end="url(#a03d5-m)"/>
+<rect x="240" y="54" width="200" height="100" rx="6" class="c-red" />
+<text x="340" y="80" class="t t-b" text-anchor="middle">Avance de rueda</text>
+<text x="340" y="108" class="t t-s t-mono" text-anchor="middle">Δs_I = n_I · 0,000611</text>
+<text x="340" y="128" class="t t-s t-mono" text-anchor="middle">Δs_D = n_D · 0,000611</text>
+<path d="M441 104L459 104" class="ln" marker-end="url(#a03d5-m)"/>
+<rect x="460" y="54" width="200" height="100" rx="6" class="c-red" />
+<text x="560" y="80" class="t t-b" text-anchor="middle">Avance del robot</text>
+<text x="560" y="108" class="t t-s t-mono" text-anchor="middle">Δs = (Δs_D + Δs_I)/2</text>
+<text x="560" y="128" class="t t-s t-mono" text-anchor="middle">Δθ = (Δs_D − Δs_I)/b</text>
+<path d="M661 104L679 104" class="ln" marker-end="url(#a03d5-m)"/>
+<rect x="680" y="54" width="200" height="100" rx="6" class="c-enl" />
+<text x="780" y="80" class="t t-b" text-anchor="middle">Nueva pose</text>
+<text x="780" y="108" class="t t-s t-mono" text-anchor="middle">x += Δs cos(θ + Δθ/2)</text>
+<text x="780" y="128" class="t t-s t-mono" text-anchor="middle">y += Δs sen(θ + Δθ/2); θ += Δθ</text>
+<path d="M880 104L890 104L890 176L110 176L110 160" class="ln ln-d" marker-end="url(#a03d5-m)" style="stroke:var(--warm);stroke-width:2"/>
+<text x="450" y="170" class="t t-s" text-anchor="middle"></text>
+<text x="450" y="196" class="t t-s" text-anchor="middle" style="fill:var(--warm)">cada paso (0,05 s) suma su error al de todos los anteriores</text>
+<text x="20" y="236" class="t t-b" text-anchor="start">Error al cerrar una vuelta de 14,8 m, una fuente por vez</text>
+<text x="20" y="276" class="t t-s" text-anchor="start">Ruedas perfectas</text>
+<rect x="300" y="260" width="2" height="24" rx="6" class="c-fis" />
+<text x="312" y="277" class="t t-s t-mono" text-anchor="start">0 m (solo la resolución del pulso)</text>
+<text x="20" y="322" class="t t-s" text-anchor="start">Deslizamiento al azar, σ = 3 %</text>
+<rect x="300" y="306" width="45.0" height="24" rx="6" class="c-fis" />
+<text x="355.0" y="323" class="t t-s t-mono" text-anchor="start">0,24 m · −2,0°</text>
+<text x="20" y="368" class="t t-s" text-anchor="start">Separación entre ruedas, error de 2 %</text>
+<rect x="300" y="352" width="61.875" height="24" rx="6" class="c-fis" />
+<text x="371.875" y="369" class="t t-s t-mono" text-anchor="start">0,33 m · −5,4°</text>
+<text x="20" y="414" class="t t-s" text-anchor="start">Radios con 1 % de diferencia</text>
+<rect x="300" y="398" width="288.75" height="24" rx="6" class="c-fis" />
+<text x="598.75" y="415" class="t t-s t-mono" text-anchor="start">1,54 m · 36,8°</text>
+<text x="20" y="460" class="t t-s" text-anchor="start">Las tres juntas (1 %, 2 % y 3 %)</text>
+<rect x="300" y="444" width="202.5" height="24" rx="6" class="c-red" />
+<text x="512.5" y="461" class="t t-s t-mono" text-anchor="start">1,08 m · 28,9°</text>
+<text x="450" y="490" class="t t-s t-m" text-anchor="middle">Un 1 % de diferencia en los radios se paga con casi 37° de rumbo: por eso la odometría necesita corregirse con otros sensores.</text>
+</svg></div><figcaption><b>La odometría como proceso y su error.</b> De los pulsos de los codificadores salen los avances de las ruedas, de ahí el avance y el giro del robot, y la nueva pose; cada paso suma su error al anterior. Abajo, el error al cerrar la vuelta de 14,8 m con cada fuente de error por separado.</figcaption></figure><div class="lab" id="03-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Recorre la misma vuelta con errores de odometría y mira cuánto se desvía la pose estimada</h3></div><p class="hint">El robot real (en azul) recorre un rectángulo por la casa; la odometría (en naranja) cree estar donde la lleva su cuenta de pulsos. Con los valores iniciales (radios 0,5 %, separación 1 %, deslizamiento 3 %) las dos trayectorias se separan y la vuelta no cierra. Pulsa «Ruedas perfectas»: las dos coinciden. Sube la diferencia de radios a 1 % y mira cómo se tuerce el recorrido entero. Pulsa «Otra semilla» para cambiar el deslizamiento al azar y «50 repeticiones» para ver la nube de puntos finales: el error cambia de una repetición a otra, pero tiene un centro.</p><style>
+[id="03-lab-2"] .r3l2-par{display:grid;gap:8px}
+[id="03-lab-2"] #r3l2-c{width:100%;max-width:640px;height:auto;aspect-ratio:4/3;border:1px solid var(--line)}
+[id="03-lab-2"] #r3l2-g{width:100%;max-width:640px;height:auto;aspect-ratio:4/1;border:1px solid var(--line)}
+[id="03-lab-2"] .r3l2-cuentas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:640px}
+[id="03-lab-2"] .r3l2-n{background:var(--paper);border-radius:8px;padding:8px 10px;text-align:center}
+[id="03-lab-2"] .r3l2-n b{display:block;font:700 1.6rem/1.1 var(--f-display);color:var(--accent);font-variant-numeric:tabular-nums}
+[id="03-lab-2"] .r3l2-n span{font:600 .76rem var(--f-display);color:var(--muted)}
+</style>
+<div class="ctls">
+  <label class="ctl">Diferencia entre los radios de las ruedas <output id="r3l2-r-o">0,5 %</output><input id="r3l2-r" type="range" min="0" max="2" step="0.1" value="0.5" aria-label="Diferencia porcentual entre el radio de la rueda derecha y el de la izquierda"></label>
+  <label class="ctl">Error en la separación entre ruedas <output id="r3l2-b-o">1,0 %</output><input id="r3l2-b" type="range" min="-5" max="5" step="0.5" value="1" aria-label="Error porcentual de la separación real entre ruedas respecto de la nominal"></label>
+  <label class="ctl">Deslizamiento al azar (σ por paso) <output id="r3l2-d-o">3,0 %</output><input id="r3l2-d" type="range" min="0" max="6" step="0.5" value="3" aria-label="Desviación estándar del deslizamiento de cada rueda, en porcentaje por paso"></label>
+</div>
+<div class="opciones">
+  <label>Velocidad de la animación
+    <select id="r3l2-x" aria-label="Velocidad de la animación">
+      <option value="4">×4 (la vuelta dura unos 15 s)</option>
+      <option value="1">×1 (tiempo real, 57 s)</option>
+      <option value="10" selected>×10</option>
+    </select>
+  </label>
+</div>
+<div class="btns">
+  <button type="button" id="r3l2-play" class="primary" aria-pressed="false">Repetir la vuelta</button>
+  <button type="button" id="r3l2-sem">Otra semilla</button>
+  <button type="button" id="r3l2-nube">50 repeticiones</button>
+  <button type="button" id="r3l2-cero">Ruedas perfectas</button>
+</div>
+<div class="r3l2-par">
+  <canvas id="r3l2-c" width="640" height="480" role="img" aria-label="La casa del curso con la vuelta a la mesa. En azul el camino real de la aspiradora; en naranja discontinuo el camino que calcula su odometría. Una línea une la pose real con la estimada"></canvas>
+  <div class="r3l2-cuentas">
+    <div class="r3l2-n"><b id="r3l2-e">0,00 m</b><span>error de posición ahora</span></div>
+    <div class="r3l2-n"><b id="r3l2-h">0°</b><span>error de rumbo ahora</span></div>
+    <div class="r3l2-n"><b id="r3l2-tt">0 s</b><span>tiempo</span></div>
+  </div>
+  <canvas id="r3l2-g" width="640" height="160" role="img" aria-label="Gráfica del error de posición de la odometría contra el tiempo a lo largo de la vuelta"></canvas>
+</div>
+<div class="readout texto" id="r3l2-out" aria-live="polite"><span>Cargando…</span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre una vuelta con odometría y mide el error por fuente</h3></div><p>Necesitas la misma carpeta y el mismo entorno.</p><ol class="steps"><li><span>Guarda este script como <code>odometria.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""odometria.py: la odometría de la aspiradora en una vuelta a la mesa, con ruedas imperfectas.</span>
+<span class="ln"></span>
+<span class="ln">El robot recibe órdenes (v, w) y sus motores giran lo que se les manda. Los codificadores cuentan pulsos</span>
+<span class="ln">y la odometría convierte esos pulsos en pose. La pose REAL, en cambio, depende de lo que de verdad hacen las</span>
+<span class="ln">ruedas en el piso: radios algo distintos, una separación entre ruedas que no es la nominal y deslizamiento.</span>
+<span class="ln"></span>
+<span class="ln">Uso:</span>
+<span class="ln">    python odometria.py                       una vuelta con los valores por omisión</span>
+<span class="ln">    python odometria.py --radios 1 --eje 2    otra combinación: diferencia de radios (%), error de la separación (%)</span>
+<span class="ln">    python odometria.py --png                 guarda odometria.png</span>
+<span class="ln">Necesita casa.py y reactiva.py en la misma carpeta.</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from casa import ROBOT, mover</span>
+<span class="ln">from reactiva import Azar</span>
+<span class="ln"></span>
+<span class="ln">DT = 1.0 / ROBOT["hz_control"]                     # 0,05 s</span>
+<span class="ln">R, B = ROBOT["r_rueda"], ROBOT["eje"]              # radio de rueda y separación nominales</span>
+<span class="ln">POR_PULSO = 2 * math.pi * R / ROBOT["ticks"]       # 0,000611 m de piso por pulso</span>
+<span class="ln"></span>
+<span class="ln"># La ruta: una vuelta alrededor de la mesa y la silla, a unos 0,30 m/s, con giros en el sitio de 90 grados.</span>
+<span class="ln"># Cada tramo es (v, w, pasos de 0,05 s); v y w se ajustan para que cada tramo cierre exacto con los pasos enteros.</span>
+<span class="ln"># Sale de la base (0,5; 0,3), que mira a +y (90 grados).</span>
+<span class="ln">def recta(metros):</span>
+<span class="ln">    pasos = round(metros / (0.30 * DT))</span>
+<span class="ln">    return (metros / (pasos * DT), 0.0, pasos)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def giro(signo):</span>
+<span class="ln">    pasos = 32                                           # unos 1,6 s para 90 grados</span>
+<span class="ln">    return (0.0, signo * (math.pi / 2) / (pasos * DT), pasos)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">RUTA = [giro(-1), recta(4.0),          # mira a +x y avanza 4,0 m hasta (4,5; 0,3)</span>
+<span class="ln">        giro(+1), recta(3.4),          # sube 3,4 m hasta (4,5; 3,7)</span>
+<span class="ln">        giro(+1), recta(4.0),          # va a (0,5; 3,7)</span>
+<span class="ln">        giro(+1), recta(3.4),          # baja 3,4 m hasta la base</span>
+<span class="ln">        giro(+1)]                      # termina mirando a +x, no a +y: la ruta no restaura el rumbo inicial</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def correr(radios=0.0, eje=0.0, deslizamiento=0.0, semilla=42):</span>
+<span class="ln">    """Devuelve (camino real, camino de la odometría). radios y eje en %, deslizamiento = sigma en % por paso."""</span>
+<span class="ln">    rnd = Azar(semilla)</span>
+<span class="ln">    rI, rD = R * (1 - radios / 200), R * (1 + radios / 200)      # la rueda izquierda un poco menor, la derecha mayor</span>
+<span class="ln">    b_real = B * (1 + eje / 100)</span>
+<span class="ln">    x0, y0, th0 = (0.5, 0.3, math.pi / 2)</span>
+<span class="ln">    real = (x0, y0, th0)</span>
+<span class="ln">    odo = (x0, y0, th0)</span>
+<span class="ln">    cuenta = [0, 0]                                  # pulsos acumulados de cada rueda</span>
+<span class="ln">    ang = [0.0, 0.0]                                 # ángulo girado por cada rueda (rad)</span>
+<span class="ln">    camino_real, camino_odo = [real], [odo]</span>
+<span class="ln">    for v, w, pasos in RUTA:</span>
+<span class="ln">        for _ in range(pasos):</span>
+<span class="ln">            vI, vD = v - w * B / 2, v + w * B / 2    # lo que se manda a cada rueda (m/s en el piso, nominal)</span>
+<span class="ln">            dI, dD = vI * DT / R, vD * DT / R        # ángulo que gira cada rueda en este paso</span>
+<span class="ln">            ang[0] += dI</span>
+<span class="ln">            ang[1] += dD</span>
+<span class="ln">            # lo que cuentan los codificadores (se pierde lo que no completa un pulso)</span>
+<span class="ln">            nuevo = [math.floor(a / (2 * math.pi) * ROBOT["ticks"]) for a in ang]</span>
+<span class="ln">            pI, pD = (nuevo[0] - cuenta[0]) * POR_PULSO, (nuevo[1] - cuenta[1]) * POR_PULSO</span>
+<span class="ln">            cuenta = nuevo</span>
+<span class="ln">            odo = mover(odo, (pD + pI) / 2 / DT, (pD - pI) / B / DT, DT)</span>
+<span class="ln">            # lo que de verdad avanza cada rueda sobre el piso</span>
+<span class="ln">            sI = dI * rI * (1 + rnd.normal(deslizamiento / 100))</span>
+<span class="ln">            sD = dD * rD * (1 + rnd.normal(deslizamiento / 100))</span>
+<span class="ln">            real = mover(real, (sD + sI) / 2 / DT, (sD - sI) / b_real / DT, DT)</span>
+<span class="ln">            camino_real.append(real)</span>
+<span class="ln">            camino_odo.append(odo)</span>
+<span class="ln">    return np.array(camino_real), np.array(camino_odo)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def error(real, odo):</span>
+<span class="ln">    dx, dy = real[-1, 0] - odo[-1, 0], real[-1, 1] - odo[-1, 1]</span>
+<span class="ln">    dth = math.degrees(math.atan2(math.sin(real[-1, 2] - odo[-1, 2]), math.cos(real[-1, 2] - odo[-1, 2])))</span>
+<span class="ln">    return math.hypot(dx, dy), dth</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def opcion(nombre, defecto):</span>
+<span class="ln">    return float(sys.argv[sys.argv.index(nombre) + 1]) if nombre in sys.argv else defecto</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    radios, eje, desliz = opcion("--radios", 0.5), opcion("--eje", 1.0), opcion("--deslizamiento", 3.0)</span>
+<span class="ln">    real, odo = correr(radios, eje, desliz)</span>
+<span class="ln">    print(f"Ruta: {(len(real) - 1) * DT:.1f} s, una vuelta de {sum(v * p * DT for v, w, p in RUTA):.1f} m")</span>
+<span class="ln">    print(f"La odometría cree estar en ({odo[-1, 0]:.3f}; {odo[-1, 1]:.3f}), {math.degrees(odo[-1, 2]):.1f} grados")</span>
+<span class="ln">    print(f"El robot está en        ({real[-1, 0]:.3f}; {real[-1, 1]:.3f}), {math.degrees(real[-1, 2]):.1f} grados")</span>
+<span class="ln">    e, dth = error(real, odo)</span>
+<span class="ln">    print(f"Error al cerrar la vuelta: {e:.2f} m de posición y {dth:.1f} grados de rumbo")</span>
+<span class="ln">    print("\nCada fuente de error por separado (una sola vuelta):")</span>
+<span class="ln">    for nombre, args in (("ruedas perfectas", (0, 0, 0)), ("radios 1 %", (1, 0, 0)),</span>
+<span class="ln">                         ("separación 2 %", (0, 2, 0)), ("deslizamiento 3 %", (0, 0, 3)),</span>
+<span class="ln">                         ("las tres juntas", (1, 2, 3))):</span>
+<span class="ln">        e, dth = error(*correr(*args))</span>
+<span class="ln">        print(f"  {nombre:20s} {e:5.2f} m  {dth:6.1f} grados")</span>
+<span class="ln">    errs = [error(*correr(radios, eje, desliz, s))[0] for s in range(1, 51)]</span>
+<span class="ln">    print(f"\nCon los valores actuales y 50 semillas: error medio {np.mean(errs):.2f} m, de {min(errs):.2f} a {max(errs):.2f} m")</span>
+<span class="ln">    if "--png" in sys.argv:</span>
+<span class="ln">        import matplotlib</span>
+<span class="ln">        matplotlib.use("Agg")</span>
+<span class="ln">        import matplotlib.pyplot as plt</span>
+<span class="ln">        from casa import dibujar</span>
+<span class="ln"></span>
+<span class="ln">        fig, ax = plt.subplots(figsize=(8, 6))</span>
+<span class="ln">        dibujar(ax)</span>
+<span class="ln">        ax.plot(real[:, 0], real[:, 1], color="#2a6fdb", label="real")</span>
+<span class="ln">        ax.plot(odo[:, 0], odo[:, 1], color="#e08e0b", ls="--", label="odometría")</span>
+<span class="ln">        ax.legend()</span>
+<span class="ln">        ax.set_title(f"Una vuelta a la mesa: error de {e:.2f} m")</span>
+<span class="ln">        fig.savefig("odometria.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">        print("Listo: odometria.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 115 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python odometria.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia los errores con las opciones <code>--radios</code> (diferencia de radios, %), <code>--eje</code> (error de la separación, %) y <code>--deslizamiento</code> (σ por paso, %), que por omisión valen 0,5, 1,0 y 3,0. Por ejemplo, <code>python odometria.py --radios 1 --eje 2 --deslizamiento 0</code> deja solo los errores sistemáticos. Después cambia la semilla (<code>semilla=42</code>) y mira cuánto varía el resultado.</span></li></ol><p><b>Qué observar:</b> con los valores iniciales la odometría cree estar en <code>(0.500; 0.300)</code> y el robot está en <code>(0.937; 0.084)</code>: 0,49 m de error de posición y 13,6° de rumbo. La tabla de fuentes por separado reproduce la del capítulo (1,54 m con radios de 1 %, 0,33 m con la separación de 2 %, 0,24 m con el deslizamiento). Con 50 semillas el error medio es 0,63 m, entre 0,09 y 1,16 m: no es un número, es una distribución.</p></div></section>
+<section><h2>Restricciones no holónomas: no se puede ir de lado</h2><div class="prose"><p>La aspiradora puede ir a cualquier pose de la casa, pero no puede desplazarse <b>de lado</b>: en cada instante solo se mueve en la dirección que apunta. Matemáticamente, su velocidad cumple <span class="math">\dot x \sin\theta - \dot y \cos\theta = 0</span>: la componente lateral es cero. Una restricción de este tipo, entre velocidades y que no se reduce a una restricción entre posiciones, se llama <b>no holónoma</b> (<i>nonholonomic</i>). Lo mismo le pasa a un coche: no puede estacionarse deslizándose de lado, pero <b>llega</b> a la acera con una maniobra de avanzar y retroceder girando.</p><p>La consecuencia práctica es la contraria a la de un brazo. Un brazo alcanza una posición con los ángulos y listo; un robot con ruedas tiene que <b>planificar el camino</b> para llegar a una pose, y no todo camino lo puede seguir. Esto vuelve más difícil el control y la planificación de movimiento, que veremos en los capítulos <a href="07-control.html">7</a> y <a href="11-planificacion-de-movimiento.html">11</a>. Los robots con ruedas omnidireccionales (de rodillos) o un brazo con una base móvil rompen esta restricción.</p></div><figure class="fig fig-esquema" id="03-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 460" style="min-width:760px" role="img" aria-label="Restricción no holónoma. A la izquierda, un robot con ruedas solo puede moverse en la dirección en que apunta: la velocidad lateral es cero, ẋ sen θ menos ẏ cos θ igual a cero. A la derecha, para desplazarse de lado hace falta una maniobra de estacionamiento en paralelo: avanzar y retroceder girando, en varios tramos. El robot llega a cualquier pose aunque no pueda ir de lado directamente." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a03d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a03d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a03d6-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a03d6-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">RESTRICCIONES NO HOLÓNOMAS: NO SE MUEVE DE LADO</text>
+<rect x="20" y="44" width="400" height="380" rx="6" class="caja" />
+<text x="220" y="70" class="t t-b" text-anchor="middle">En cada instante, una sola dirección</text>
+<g transform="rotate(-25 220 220)"><rect x="160" y="190" width="120" height="60" rx="10" class="c-red" style="stroke-width:2"/><rect x="175" y="182" width="26" height="10" rx="2" style="fill:var(--ink)"/><rect x="239" y="182" width="26" height="10" rx="2" style="fill:var(--ink)"/><rect x="175" y="248" width="26" height="10" rx="2" style="fill:var(--ink)"/><rect x="239" y="248" width="26" height="10" rx="2" style="fill:var(--ink)"/></g>
+<path d="M220 220L328.756934444398 169.28580859111605" class="ln" marker-end="url(#a03d6-g)" style="stroke:var(--good);stroke-width:3.5"/>
+<text x="337.8200123147645" y="165.05962597370907" class="t t-s t-b" text-anchor="start" style="fill:var(--good)">permitida</text>
+<path d="M220 220L181.96435644333707 138.4322991667015" class="ln" style="stroke:var(--warm);stroke-width:3.5;stroke-dasharray:6 4"/>
+<path d="M220 220L258.03564355666293 301.5677008332985" class="ln" style="stroke:var(--warm);stroke-width:3.5;stroke-dasharray:6 4"/>
+<text x="265.72611660362577" y="319.1929319814451" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">prohibida</text>
+<text x="220" y="340" class="t t-mono t-b" text-anchor="middle">ẋ sen θ − ẏ cos θ = 0</text>
+<text x="220" y="366" class="t t-s" text-anchor="middle">una sola ecuación entre velocidades,</text>
+<text x="220" y="381" class="t t-s" text-anchor="middle">que no se puede integrar a una restricción de posiciones:</text>
+<text x="220" y="396" class="t t-s" text-anchor="middle">por eso se llama no holónoma</text>
+<rect x="440" y="44" width="440" height="380" rx="6" class="caja" />
+<text x="660" y="70" class="t t-b" text-anchor="middle">Pero llega a cualquier pose: estacionar</text>
+<path d="M470 330L850 330" class="ln"/>
+<text x="480" y="350" class="t t-s t-m" text-anchor="start">acera</text>
+<g transform="rotate(0 560 150)" style="opacity:0.35"><rect x="528" y="136" width="64" height="28" rx="6" class="c-red" style="stroke-width:2"/><rect x="570" y="140" width="16" height="20" rx="3" style="fill:var(--card);opacity:.7"/></g>
+<g transform="rotate(-24 640 185)" style="opacity:0.5"><rect x="608" y="171" width="64" height="28" rx="6" class="c-red" style="stroke-width:2"/><rect x="650" y="175" width="16" height="20" rx="3" style="fill:var(--card);opacity:.7"/></g>
+<g transform="rotate(0 700 235)" style="opacity:0.55"><rect x="668" y="221" width="64" height="28" rx="6" class="c-red" style="stroke-width:2"/><rect x="710" y="225" width="16" height="20" rx="3" style="fill:var(--card);opacity:.7"/></g>
+<g transform="rotate(22 640 280)" style="opacity:0.7"><rect x="608" y="266" width="64" height="28" rx="6" class="c-red" style="stroke-width:2"/><rect x="650" y="270" width="16" height="20" rx="3" style="fill:var(--card);opacity:.7"/></g>
+<g transform="rotate(0 560 305)" style="opacity:1"><rect x="528" y="291" width="64" height="28" rx="6" class="c-enl" style="stroke-width:2"/><rect x="570" y="295" width="16" height="20" rx="3" style="fill:var(--card);opacity:.7"/></g>
+<path d="M560 150C610 150 620 190 640 205C660 220 700 240 700 245" class="ln ln-d" marker-end="url(#a03d6-m)" style="stroke:var(--muted);stroke-width:2"/>
+<text x="780" y="170" class="t t-s" text-anchor="start">1  avanza y gira</text>
+<text x="780" y="250" class="t t-s" text-anchor="start">2  retrocede y gira</text>
+<text x="780" y="305" class="t t-s" text-anchor="start">3  endereza</text>
+<text x="660" y="380" class="t t-s" text-anchor="middle">el desplazamiento lateral sale de combinar avances y giros</text>
+<text x="660" y="400" class="t t-s t-m" text-anchor="middle">(el álgebra de Lie de los campos de velocidad lo demuestra)</text>
+</svg></div><figcaption><b>Restricción no holónoma.</b> A la izquierda, un robot con ruedas solo puede moverse en la dirección en que apunta; la perpendicular está prohibida. A la derecha, aun así llega a cualquier pose: una maniobra de estacionamiento en paralelo combina avances, retrocesos y giros.</figcaption></figure><div class="caso"><b>Un caso real</b><p><b>El robot que no cerraba el cuadrado.</b> Un fabricante de robots de limpieza de la región notó que en la prueba de fábrica sus aspiradoras, programadas para recorrer un cuadrado de 2 m, volvían siempre a un punto desplazado a la izquierda. No era azar: los motores salían con radios de rueda que diferían en décimas de milímetro. La solución fue <b>calibrar</b> la odometría una vez por unidad: se mide el error del cuadrado y se corrige el radio efectivo de cada rueda en el software. El error sistemático desaparece, queda el aleatorio (deslizamiento), y de ese ya se ocupan los otros sensores.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Los robots industriales (brazos de seis articulaciones) tienen su tabla de Denavit-Hartenberg en la hoja de datos, y los controladores calculan la cinemática directa miles de veces por segundo; en <b>ROS 2</b> (<i>Robot Operating System</i>, sistema operativo para robots) el paquete <code>robot_state_publisher</code> toma las articulaciones y publica la cadena de marcos del capítulo 2. Los robots móviles publican la odometría en el mensaje <code>nav_msgs/msg/Odometry</code>, con la pose y la velocidad <b>y</b> su covarianza (cuánto se confía en ella), y el paquete <code>diff_drive_controller</code> de <code>ros2_control</code> hace exactamente las ecuaciones de este capítulo para convertir un comando <span class="math">(v, \omega)</span> en velocidades de rueda. Los ratones ópticos y los visores de realidad virtual usan odometría visual por el mismo principio: sumar pequeños movimientos y vivir con el error que se acumula.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La cinemática directa traduce lo que el robot mide de sí mismo (ángulos de articulación, giros de rueda) en la pose de su punta o de su cuerpo, y es <b>una multiplicación de transformaciones</b>, una por eslabón. En un brazo, la convención de Denavit-Hartenberg describe cada eslabón con cuatro números y su producto da la pose de la punta; el espacio de trabajo del brazo de dos eslabones es un anillo, y a un mismo punto se llega con dos configuraciones. En la aspiradora, el uniciclo convierte las velocidades de las ruedas en <span class="math">(v, \omega)</span>, y la odometría los integra a 20 Hz. Pero esa cuenta suma sus errores: un 1 % de diferencia entre las ruedas basta para perderse un metro y medio, así que el robot debe corregirse con otros sensores.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>Un brazo planar tiene <span class="math">l_1 = 0{,}4</span> m, <span class="math">l_2 = 0{,}3</span> m y <span class="math">q = (0°;\ 90°)</span>. ¿Dónde está la punta?</summary><p><span class="math">x = 0{,}4 + 0{,}3\cos 90° = 0{,}4</span> y <span class="math">y = 0 + 0{,}3\sin 90° = 0{,}3</span>: en <span class="math">(0{,}4;\ 0{,}3)</span>, a 0,5 m de la base.</p></details><details><summary>¿Por qué el espacio de trabajo del brazo de dos eslabones es un anillo y no un disco?</summary><p>Porque la punta no puede acercarse a la base más de <span class="math">|l_1 - l_2| = 0{,}1</span> m: el eslabón corto no alcanza a compensar al largo. Y no puede alejarse más de <span class="math">l_1 + l_2 = 0{,}7</span> m.</p></details><details><summary>¿Cuántas configuraciones del brazo de dos eslabones llevan la punta a un punto del interior del anillo?</summary><p>Dos (codo arriba y codo abajo), salvo en los bordes, donde son una sola.</p></details><details><summary>Las ruedas de la aspiradora van a 0,25 y 0,25 m/s. ¿Cuánto vale <span class="math">\omega</span>? ¿Y si van a 0,15 y −0,15 m/s?</summary><p>En el primer caso <span class="math">\omega = 0</span> y va recto a 0,25 m/s. En el segundo <span class="math">v = 0</span> y <span class="math">\omega = (−0{,}15 − 0{,}15)/0{,}23 = −1{,}30</span> rad/s: gira en el sitio hacia la derecha.</p></details><details><summary>¿Cuánto avanza una rueda con 360 pulsos, de 3,5 cm de radio?</summary><p>Una vuelta completa: <span class="math">2\pi \cdot 0{,}035 = 0{,}220</span> m.</p></details><details><summary>¿Por qué el error de rumbo de la odometría es más grave que el de posición?</summary><p>Porque un error de ángulo se convierte en un error de posición que crece con la distancia recorrida: 1° desvía cerca de 1,7 cm por cada metro, y nunca se corrige solo.</p></details><details><summary>¿Qué significa que el robot sea no holónomo?</summary><p>Que no puede moverse de lado en un instante, aunque con maniobras pueda llegar a cualquier pose.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un robot SCARA y qué tabla de Denavit-Hartenberg tiene?<small>Pista: busca «SCARA robot kinematics Denavit-Hartenberg».</small></li><li>¿Cómo se calcula la covarianza que lleva el mensaje <code>Odometry</code> de ROS y por qué crece con la distancia?<small>Pista: busca «ROS odometry covariance differential drive».</small></li><li>¿Qué es una singularidad cinemática de un brazo y qué pasa con el espacio de trabajo cuando el brazo está estirado?<small>Pista: busca «kinematic singularity robot arm».</small></li><li>¿Cómo se calibra la odometría de un robot diferencial con la prueba UMBmark?<small>Pista: busca «UMBmark odometry calibration Borenstein».</small></li><li>¿Qué es un codificador en cuadratura y cómo distingue el sentido de giro?<small>Pista: busca «quadrature encoder A B channels».</small></li><li>¿Cómo es el modelo cinemático de un robot tipo coche (Ackermann) y qué radio mínimo de giro tiene?<small>Pista: busca «Ackermann steering kinematic model bicycle».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://hades.mech.northwestern.edu/index.php/Modern_Robotics" target="_blank" rel="noopener">Lynch y Park, <i>Modern Robotics</i> (2017), cap. 4, «Forward Kinematics» <small>el producto de exponenciales y la tabla de Denavit-Hartenberg, gratis</small></a><a class="vid" href="https://books.google.com/books?vid=ISBN9780262015356" target="_blank" rel="noopener">Siegwart, Nourbakhsh y Scaramuzza, <i>Introduction to Autonomous Mobile Robots</i>, cap. 3 <small>cinemática de robots móviles, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Odometry" target="_blank" rel="noopener">Odometría, en Wikipedia <small>qué es y de dónde vienen sus errores; la prueba UMBmark es de Borenstein y Feng, «Measurement and correction of systematic odometry errors in mobile robots», IEEE (<i>Institute of Electrical and Electronics Engineers</i>) Transactions on Robotics and Automation 12(6), 1996</small></a><a class="vid" href="https://control.ros.org/rolling/doc/ros2_controllers/diff_drive_controller/doc/userdoc.html" target="_blank" rel="noopener">Documentación del controlador diferencial de ros2_control <small>la odometría diferencial en ROS 2</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function () {
+  const raiz = document.querySelector('[id="03-lab-1"]');
+  function $(id) { return raiz.querySelector('#r3l1-' + id); }
+    function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); const r = s.join(','); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + r; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  const GRAD = 180 / Math.PI, RAD = Math.PI / 180;
+
+  // ---------- Colores del sitio (claro y oscuro) y redibujo al cambiar de tema ----------
+  function colores(raiz) {
+    const s = getComputedStyle(raiz), g = function (n, d) { return s.getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1a1a1a'), muted: g('--muted', '#666'), line: g('--line', '#ccc'), card: g('--card', '#fff'),
+      paper: g('--paper', '#f6f4ee'), accent: g('--accent', '#2a6fdb'), soft: g('--accent-soft', '#dbe8fb'),
+      good: g('--good', '#1a8a5a'), warm: g('--warm', '#d9822b'), mono: g('--f-mono', 'monospace'), display: g('--f-display', 'sans-serif') };
+  }
+  function alCambiarTema(cb) {
+    try { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', cb); } catch (e) {}
+    try { new MutationObserver(cb).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] }); } catch (e) {}
+  }
+
+  // ---------- El brazo planar (caps. 3 y 4): l1 = 0,4 m, l2 = 0,3 m y, en la versión de tres, l3 = 0,1 m ----------
+  const BRAZO = { l: [0.4, 0.3, 0.1] };
+  function brazoDirecta(q, l) {
+    const L = l || BRAZO.l.slice(0, q.length);
+    let x = 0, y = 0, a = 0; const pts = [[0, 0]];
+    for (let i = 0; i < q.length; i++) { a += q[i]; x += L[i] * Math.cos(a); y += L[i] * Math.sin(a); pts.push([x, y]); }
+    return { pts: pts, x: x, y: y, phi: a };
+  }
+  function brazoInversa2(x, y, codoArriba) {
+    const l1 = BRAZO.l[0], l2 = BRAZO.l[1], c2 = (x * x + y * y - l1 * l1 - l2 * l2) / (2 * l1 * l2);
+    if (c2 < -1 || c2 > 1) return null;
+    const q2 = (codoArriba ? -1 : 1) * Math.acos(c2);
+    const q1 = Math.atan2(y, x) - Math.atan2(l2 * Math.sin(q2), l1 + l2 * Math.cos(q2));
+    return [q1, q2];
+  }
+
+
+  const cv = $('c'), cx = cv.getContext('2d'), W = cv.width, H = cv.height, ESC = 290, OX = W / 2, OY = H / 2;
+  let rastro = [];
+  function X(x) { return OX + x * ESC; }
+  function Y(y) { return OY - y * ESC; }
+  // El espacio de trabajo del brazo de dos eslabones: la punta para todos los pares (q1, q2) de una malla de 4°
+  const nube = [];
+  for (let a = -180; a < 180; a += 4) for (let b = -180; b < 180; b += 4) { const d = brazoDirecta([a * RAD, b * RAD]); nube.push([d.x, d.y]); }
+  function n() { return +$('n').value; }
+  function q() { return [+$('q1').value * RAD, +$('q2').value * RAD, +$('q3').value * RAD].slice(0, n()); }
+  function dibujar(anotar) {
+    const c = colores(raiz), qq = q(), d = brazoDirecta(qq), l = BRAZO.l;
+    cx.fillStyle = c.paper; cx.fillRect(0, 0, W, H);
+    // cuadrícula de 10 cm
+    cx.strokeStyle = c.line; cx.lineWidth = 0.5;
+    for (let i = -11; i <= 11; i++) { cx.beginPath(); cx.moveTo(X(i * 0.1), 0); cx.lineTo(X(i * 0.1), H); cx.stroke(); cx.beginPath(); cx.moveTo(0, Y(i * 0.1)); cx.lineTo(W, Y(i * 0.1)); cx.stroke(); }
+    // el espacio de trabajo
+    if ($('esp').checked) {
+      if (n() === 2) {
+        cx.fillStyle = c.accent; cx.globalAlpha = 0.18; for (const p of nube) cx.fillRect(X(p[0]) - 1, Y(p[1]) - 1, 2, 2);
+        cx.globalAlpha = 1; cx.strokeStyle = c.accent; cx.lineWidth = 1.5; cx.setLineDash([5, 4]);
+        [l[0] + l[1], Math.abs(l[0] - l[1])].forEach(function (r) { cx.beginPath(); cx.arc(OX, OY, r * ESC, 0, 6.2832); cx.stroke(); });
+        cx.setLineDash([]);
+      } else {
+        cx.fillStyle = c.accent; cx.globalAlpha = 0.12; cx.beginPath(); cx.arc(OX, OY, (l[0] + l[1] + l[2]) * ESC, 0, 6.2832); cx.fill(); cx.globalAlpha = 1;
+        cx.strokeStyle = c.accent; cx.lineWidth = 1.5; cx.setLineDash([5, 4]); cx.beginPath(); cx.arc(OX, OY, (l[0] + l[1] + l[2]) * ESC, 0, 6.2832); cx.stroke(); cx.setLineDash([]);
+      }
+    }
+    // ejes del marco de la base
+    cx.strokeStyle = c.muted; cx.lineWidth = 1; cx.beginPath(); cx.moveTo(OX - 12, OY); cx.lineTo(OX + 40, OY); cx.moveTo(OX, OY + 12); cx.lineTo(OX, OY - 40); cx.stroke();
+    cx.fillStyle = c.muted; cx.font = '600 12px ' + c.display; cx.fillText('x₀', OX + 42, OY + 14); cx.fillText('y₀', OX + 6, OY - 42);
+    if ($('obj').checked) {
+      cx.strokeStyle = c.good; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(X(0.5) - 8, Y(0.3)); cx.lineTo(X(0.5) + 8, Y(0.3)); cx.moveTo(X(0.5), Y(0.3) - 8); cx.lineTo(X(0.5), Y(0.3) + 8); cx.stroke();
+    }
+    if (rastro.length > 1) {
+      cx.strokeStyle = c.accent; cx.globalAlpha = 0.5; cx.lineWidth = 2; cx.beginPath();
+      rastro.forEach(function (p, i) { if (i) cx.lineTo(X(p[0]), Y(p[1])); else cx.moveTo(X(p[0]), Y(p[1])); }); cx.stroke(); cx.globalAlpha = 1;
+    }
+    // el brazo
+    cx.lineCap = 'round'; cx.lineJoin = 'round';
+    cx.strokeStyle = c.ink; cx.lineWidth = 12; cx.beginPath(); d.pts.forEach(function (p, i) { if (i) cx.lineTo(X(p[0]), Y(p[1])); else cx.moveTo(X(p[0]), Y(p[1])); }); cx.stroke();
+    cx.strokeStyle = c.accent; cx.lineWidth = 8; cx.beginPath(); d.pts.forEach(function (p, i) { if (i) cx.lineTo(X(p[0]), Y(p[1])); else cx.moveTo(X(p[0]), Y(p[1])); }); cx.stroke();
+    d.pts.slice(0, -1).forEach(function (p) { cx.fillStyle = c.card; cx.strokeStyle = c.ink; cx.lineWidth = 2; cx.beginPath(); cx.arc(X(p[0]), Y(p[1]), 6, 0, 6.2832); cx.fill(); cx.stroke(); });
+    if ($('dh').checked) {
+      let a = 0; d.pts.forEach(function (p, i) {
+        if (i > 0) a += qq[i - 1];
+        cx.strokeStyle = c.warm; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(X(p[0]), Y(p[1])); cx.lineTo(X(p[0]) + 26 * Math.cos(a), Y(p[1]) - 26 * Math.sin(a)); cx.stroke();
+        cx.strokeStyle = c.good; cx.beginPath(); cx.moveTo(X(p[0]), Y(p[1])); cx.lineTo(X(p[0]) - 26 * Math.sin(a), Y(p[1]) - 26 * Math.cos(a)); cx.stroke();
+        cx.fillStyle = c.ink; cx.font = '600 11px ' + c.display; cx.fillText('x' + i, X(p[0]) + 30 * Math.cos(a), Y(p[1]) - 30 * Math.sin(a) + 4);
+      });
+    }
+    const tp = d.pts[d.pts.length - 1];
+    cx.fillStyle = c.warm; cx.beginPath(); cx.arc(X(tp[0]), Y(tp[1]), 7, 0, 6.2832); cx.fill(); cx.strokeStyle = c.ink; cx.lineWidth = 1.5; cx.stroke();
+    informar(d, qq);
+  }
+  function informar(d, qq) {
+    const l = BRAZO.l, r = Math.hypot(d.x, d.y), alc = n() === 2 ? l[0] + l[1] : l[0] + l[1] + l[2];
+    let t = '<b>Punta en (' + nf(d.x, 3) + '; ' + nf(d.y, 3) + ') m</b>, a ' + nf(r, 3) + ' m de la base';
+    t += n() === 3 ? ', con la herramienta apuntando a φ = q₁ + q₂ + q₃ = ' + nf(d.phi * GRAD, 0) + '°. ' : '; la herramienta apunta a φ = q₁ + q₂ = ' + nf(d.phi * GRAD, 0) + '°. ';
+    t += 'Se obtuvo sumando vectores: ' + qq.map(function (v, i) { return 'l' + (i + 1) + '·(cos, sen)(' + nf(qq.slice(0, i + 1).reduce(function (a, b) { return a + b; }, 0) * GRAD, 0) + '°)'; }).join(' + ') + '. ';
+    t += n() === 2 ? 'El anillo punteado va de ' + nf(Math.abs(l[0] - l[1]), 1) + ' a ' + nf(l[0] + l[1], 1) + ' m: fuera de él la punta no llega con ninguna combinación de ángulos. Con q₂ = 0° llega a ' + nf(alc, 1) + ' m; con q₂ = 180°, a 0,1 m.' : 'Con tres eslabones el alcance llega a ' + nf(alc, 1) + ' m y el disco no tiene hueco, porque l₂ + l₃ = l₁ y el brazo puede plegarse sobre la base. Además se elige la orientación φ: la misma punta se logra con varios φ.';
+    $('out').innerHTML = '<span>' + t + '</span>';
+  }
+  function marcar() { const d = brazoDirecta(q()); rastro.push([d.x, d.y]); if (rastro.length > 400) rastro.shift(); }
+  ['q1', 'q2', 'q3'].forEach(function (k) { $(k).addEventListener('input', function () { $(k + '-o').textContent = nf(+$(k).value, 2) + '°'; marcar(); dibujar(); }); });
+  $('n').addEventListener('change', function () { $('q3-l').hidden = n() === 2; rastro = []; dibujar(); });
+  ['esp', 'dh', 'obj'].forEach(function (k) { $(k).addEventListener('change', dibujar); });
+  function poner(a, b) { $('q1').value = Math.round(a * GRAD * 100) / 100; $('q2').value = Math.round(b * GRAD * 100) / 100; $('q1-o').textContent = nf(+$('q1').value, 2) + '°'; $('q2-o').textContent = nf(+$('q2').value, 2) + '°'; marcar(); dibujar(); }
+  $('abajo').addEventListener('click', function () { const s = brazoInversa2(0.5, 0.3, false); $('q3').value = 0; $('q3-o').textContent = '0,00°'; poner(s[0], s[1]); });
+  $('arriba').addEventListener('click', function () { const s = brazoInversa2(0.5, 0.3, true); $('q3').value = 0; $('q3-o').textContent = '0,00°'; poner(s[0], s[1]); });
+  $('ext').addEventListener('click', function () { $('q2').value = 0; $('q2-o').textContent = '0,00°'; marcar(); dibujar(); });
+  $('q3-l').hidden = true;
+  alCambiarTema(dibujar);
+  dibujar();
+})();
+</script>
+<script>
+(function () {
+  const raiz = document.querySelector('[id="03-lab-2"]');
+  function $(id) { return raiz.querySelector('#r3l2-' + id); }
+    function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); const r = s.join(','); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + r; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  const GRAD = 180 / Math.PI, RAD = Math.PI / 180;
+
+  // ---------- Del núcleo común del curso: azar con semilla (mulberry32) y normal (Box-Muller) ----------
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+
+  // ---------- La casa del curso (8 m x 6 m) y la aspiradora ----------
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [
+      [0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+      [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6],
+      [5, 3, 6.5, 3], [7.5, 3, 8, 3]
+    ],
+    muebles: {
+      sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+      cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9]
+    },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 },
+    balizas: [[0.1, 5.9], [4.9, 0.1], [7.9, 5.9], [7.9, 0.1]]
+  };
+  const ROBOT = {
+    radio: 0.17, rRueda: 0.035, eje: 0.23, ticks: 360, vMax: 0.30, wMax: 2.0, hzControl: 20,
+    lidar: { rayos: 360, hz: 5, rMin: 0.12, rMax: 6.0, sigma: 0.02, alto: 0.09 }
+  };
+  ROBOT.mPorTick = 2 * Math.PI * ROBOT.rRueda / ROBOT.ticks;
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) {
+      const [a, b, c, d] = CASA.muebles[k];
+      s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]);
+    }
+    return s;
+  }
+
+  // ---------- Tracción diferencial (modelo del uniciclo) ----------
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function ruedasAvw(vI, vD) { return { v: (vD + vI) / 2, w: (vD - vI) / ROBOT.eje }; }
+  function vwAruedas(v, w) { return { vI: v - w * ROBOT.eje / 2, vD: v + w * ROBOT.eje / 2 }; }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+
+  // ---------- Dibujo (80 px por metro: la casa ocupa 640 x 480 px). Los colores salen del sitio ----------
+  function aPix(x, y, escala) { const e = escala || 80; return [x * e, (CASA.alto - y) * e]; }
+  function dibujarCasa(ctx, escala, c) {
+    const e = escala || 80;
+    ctx.fillStyle = c.paper; ctx.fillRect(0, 0, CASA.ancho * e, CASA.alto * e);
+    ctx.fillStyle = c.line;
+    for (const k in CASA.muebles) {
+      const [a, b, cc, d] = CASA.muebles[k];
+      const [px, py] = aPix(a, d, e);
+      ctx.fillRect(px, py, (cc - a) * e, (d - b) * e);
+    }
+    ctx.strokeStyle = c.ink; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of CASA.paredes) {
+      const [a, b] = aPix(x1, y1, e), [cc, d] = aPix(x2, y2, e);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(cc, d); ctx.stroke();
+    }
+  }
+  function dibujarRobot(ctx, p, escala, color, c) {
+    const e = escala || 80, [px, py] = aPix(p.x, p.y, e), r = ROBOT.radio * e;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, r, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.card; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py);
+    ctx.lineTo(px + r * Math.cos(p.th), py - r * Math.sin(p.th)); ctx.stroke();
+  }
+
+  // ---------- Colores del sitio (claro y oscuro) y redibujo al cambiar de tema ----------
+  function colores(raiz) {
+    const s = getComputedStyle(raiz), g = function (n, d) { return s.getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1a1a1a'), muted: g('--muted', '#666'), line: g('--line', '#ccc'), card: g('--card', '#fff'),
+      paper: g('--paper', '#f6f4ee'), accent: g('--accent', '#2a6fdb'), soft: g('--accent-soft', '#dbe8fb'),
+      good: g('--good', '#1a8a5a'), warm: g('--warm', '#d9822b'), mono: g('--f-mono', 'monospace'), display: g('--f-display', 'sans-serif') };
+  }
+  function alCambiarTema(cb) {
+    try { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', cb); } catch (e) {}
+    try { new MutationObserver(cb).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] }); } catch (e) {}
+  }
+
+  // ---------- Odometría de la aspiradora en una vuelta a la mesa (la misma ruta y el mismo modelo que odometria.py) ----------
+  // Los motores giran lo que se les manda; los codificadores cuentan pulsos (0,000611 m cada uno) y la odometría los
+  // convierte en pose con el radio y la separación nominales. La pose REAL usa radios algo distintos, otra separación
+  // entre ruedas y deslizamiento (ruido multiplicativo por rueda y por paso).
+  const ODT = 0.05;
+  function recta(m) { const n = Math.round(m / (0.30 * ODT)); return [m / (n * ODT), 0, n]; }
+  function giro(s) { return [0, s * (Math.PI / 2) / (32 * ODT), 32]; }
+  const RUTA = [giro(-1), recta(4.0), giro(1), recta(3.4), giro(1), recta(4.0), giro(1), recta(3.4), giro(1)];
+  function correrOdo(radios, eje, desliz, semilla) {
+    const rnd = azar(semilla), R = ROBOT.rRueda, B = ROBOT.eje, TK = ROBOT.ticks;
+    const rI = R * (1 - radios / 200), rD = R * (1 + radios / 200), bReal = B * (1 + eje / 100);
+    let real = { x: 0.5, y: 0.3, th: Math.PI / 2 }, odo = { x: 0.5, y: 0.3, th: Math.PI / 2 };
+    let cI = 0, cD = 0, aI = 0, aD = 0;
+    const camR = [real], camO = [odo];
+    for (const tr of RUTA) {
+      const v = tr[0], w = tr[1], n = tr[2];
+      for (let k = 0; k < n; k++) {
+        const vI = v - w * B / 2, vD = v + w * B / 2;
+        const dI = vI * ODT / R, dD = vD * ODT / R;
+        aI += dI; aD += dD;
+        const nI = Math.floor(aI / (2 * Math.PI) * TK), nD = Math.floor(aD / (2 * Math.PI) * TK);
+        const pI = (nI - cI) * ROBOT.mPorTick, pD = (nD - cD) * ROBOT.mPorTick; cI = nI; cD = nD;
+        odo = mover(odo, (pD + pI) / 2 / ODT, (pD - pI) / B / ODT, ODT);
+        const sI = dI * rI * (1 + rnd.normal(desliz / 100)), sD = dD * rD * (1 + rnd.normal(desliz / 100));
+        real = mover(real, (sD + sI) / 2 / ODT, (sD - sI) / bReal / ODT, ODT);
+        camR.push(real); camO.push(odo);
+      }
+    }
+    return { real: camR, odo: camO };
+  }
+
+
+  const E = 80, cv = $('c'), cx = cv.getContext('2d'), gv = $('g'), gx = gv.getContext('2d');
+  let semilla = 42, sim, idx, corriendo = false, ultT = 0, acum = 0, nube = null;
+
+  function parametros() { return [+$('r').value, +$('b').value, +$('d').value]; }
+  function calcular() {
+    const p = parametros(); sim = correrOdo(p[0], p[1], p[2], semilla);
+    sim.err = sim.real.map(function (a, i) { const b = sim.odo[i]; return Math.hypot(a.x - b.x, a.y - b.y); });
+    idx = sim.real.length - 1; nube = null;
+  }
+  function trazo(c, arr, hasta, color, ancho, dash) {
+    cx.strokeStyle = color; cx.lineWidth = ancho; cx.setLineDash(dash || []); cx.beginPath();
+    for (let i = 0; i <= hasta; i += 2) { const p = aPix(arr[i].x, arr[i].y, E); if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }
+    const u = aPix(arr[hasta].x, arr[hasta].y, E); cx.lineTo(u[0], u[1]); cx.stroke(); cx.setLineDash([]);
+  }
+  function dibujar() {
+    const c = colores(raiz);
+    dibujarCasa(cx, E, c);
+    trazo(c, sim.odo, idx, c.warm, 3, [8, 5]);
+    trazo(c, sim.real, idx, c.accent, 3);
+    const a = sim.real[idx], b = sim.odo[idx], pa = aPix(a.x, a.y, E), pb = aPix(b.x, b.y, E);
+    if (nube) {
+      cx.fillStyle = c.accent; cx.globalAlpha = 0.5;
+      nube.forEach(function (p) { const q = aPix(p[0], p[1], E); cx.beginPath(); cx.arc(q[0], q[1], 4, 0, 6.2832); cx.fill(); }); cx.globalAlpha = 1;
+    }
+    // la pose estimada (contorno naranja) y la real, unidas por una línea
+    cx.strokeStyle = c.ink; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(pa[0], pa[1]); cx.lineTo(pb[0], pb[1]); cx.stroke();
+    cx.strokeStyle = c.warm; cx.lineWidth = 3; cx.beginPath(); cx.arc(pb[0], pb[1], ROBOT.radio * E, 0, 6.2832); cx.stroke();
+    cx.beginPath(); cx.moveTo(pb[0], pb[1]); cx.lineTo(pb[0] + ROBOT.radio * E * Math.cos(b.th), pb[1] - ROBOT.radio * E * Math.sin(b.th)); cx.stroke();
+    dibujarRobot(cx, a, E, c.accent, c);
+    // la gráfica del error
+    const w = gv.width, h = gv.height, m = { l: 40, r: 10, t: 10, b: 22 }, T = (sim.real.length - 1) * 0.05;
+    const emax = Math.max(0.5, Math.ceil(Math.max.apply(null, sim.err) * 4) / 4);
+    gx.fillStyle = c.paper; gx.fillRect(0, 0, w, h); gx.strokeStyle = c.line; gx.fillStyle = c.muted; gx.font = '11px ' + c.mono; gx.lineWidth = 1;
+    for (let k = 0; k <= 4; k++) { const v = emax * k / 4, y = h - m.b - (h - m.t - m.b) * k / 4; gx.beginPath(); gx.moveTo(m.l, y); gx.lineTo(w - m.r, y); gx.stroke(); gx.fillText(nf(v, 2), 4, y + 4); }
+    [0, 20, 40, 57].forEach(function (s) { gx.fillText(s + ' s', m.l + (w - m.l - m.r) * s / T - 8, h - 6); });
+    gx.strokeStyle = c.warm; gx.lineWidth = 2; gx.beginPath();
+    for (let i = 0; i <= idx; i += 4) { const x = m.l + (w - m.l - m.r) * (i * 0.05) / T, y = h - m.b - (h - m.t - m.b) * sim.err[i] / emax; if (i) gx.lineTo(x, y); else gx.moveTo(x, y); }
+    gx.stroke();
+    informar();
+  }
+  function informar() {
+    const a = sim.real[idx], b = sim.odo[idx], e = sim.err[idx], dth = angulo(a.th - b.th) * GRAD, fin = sim.real.length - 1, p = parametros();
+    $('e').textContent = nf(e, 2) + ' m'; $('h').textContent = nf(dth, 1) + '°'; $('tt').textContent = nf(idx * 0.05, 0) + ' s';
+    let t = '';
+    if (p[0] === 0 && p[1] === 0 && p[2] === 0) t += '<b>Ruedas perfectas.</b> Lo único que falla es la resolución de los codificadores (0,61 mm por pulso): al cerrar la vuelta el error es de ' + nf(sim.err[fin] * 1000, 1) + ' mm. Cualquier otra cosa que cambies lo hace crecer. ';
+    else {
+      t += '<b>Al final de la vuelta (14,8 m, 57 s)</b> la odometría cree estar en (' + nf(sim.odo[fin].x, 2) + '; ' + nf(sim.odo[fin].y, 2) + ') con ' + nf(sim.odo[fin].th * GRAD, 0) + '°, y la aspiradora está en (' + nf(sim.real[fin].x, 2) + '; ' + nf(sim.real[fin].y, 2) + ') con ' + nf(sim.real[fin].th * GRAD, 0) + '°: ';
+      t += 'error de ' + nf(sim.err[fin], 2) + ' m y ' + nf(angulo(sim.real[fin].th - sim.odo[fin].th) * GRAD, 1) + '°. ';
+      if (p[0] === 0.5 && p[1] === 1 && p[2] === 3 && semilla === 42) t += 'Son los valores del curso con la semilla 42: 0,49 m y 13,6°. ';
+      t += 'La odometría no se avisa a sí misma: su camino naranja es una vuelta perfecta, sin importar cuánto patinen las ruedas. ';
+    }
+    if (nube) {
+      const es = nube.map(function (q) { return Math.hypot(q[0] - sim.odo[fin].x, q[1] - sim.odo[fin].y); }), mu = es.reduce(function (s, v) { return s + v; }, 0) / es.length;
+      t += '<b>50 repeticiones</b> (semillas 1 a 50, mismos ajustes): error final medio ' + nf(mu, 2) + ' m, de ' + nf(Math.min.apply(null, es), 2) + ' a ' + nf(Math.max.apply(null, es), 2) + ' m. Cada punto azul es dónde terminó una repetición; la odometría cree estar siempre en el mismo sitio.';
+    }
+    $('out').innerHTML = '<span>' + t + '</span>';
+  }
+  function bucle(t) {
+    if (!corriendo) return;
+    if (!ultT) ultT = t;
+    acum += Math.min(0.1, (t - ultT) / 1000) * 20 * +$('x').value; ultT = t;
+    const n = Math.floor(acum); acum -= n;
+    idx = Math.min(sim.real.length - 1, idx + n);
+    dibujar();
+    if (idx >= sim.real.length - 1) { jugar(false); return; }
+    requestAnimationFrame(bucle);
+  }
+  function jugar(si) { corriendo = si; ultT = 0; acum = 0; $('play').textContent = si ? 'Pausa' : 'Repetir la vuelta'; $('play').setAttribute('aria-pressed', si ? 'true' : 'false'); if (si) requestAnimationFrame(bucle); }
+  $('play').addEventListener('click', function () { if (corriendo) { jugar(false); return; } idx = 0; jugar(true); });
+  $('sem').addEventListener('click', function () { jugar(false); semilla = (semilla * 7 + 13) % 997; calcular(); dibujar(); });
+  $('nube').addEventListener('click', function () {
+    jugar(false); const p = parametros(), pts = [];
+    for (let s = 1; s <= 50; s++) { const r = correrOdo(p[0], p[1], p[2], s).real; pts.push([r[r.length - 1].x, r[r.length - 1].y]); }
+    idx = sim.real.length - 1; nube = pts; dibujar();
+  });
+  $('cero').addEventListener('click', function () { $('r').value = 0; $('b').value = 0; $('d').value = 0; ['r', 'b', 'd'].forEach(rot); jugar(false); calcular(); dibujar(); });
+  function rot(k) { $(k + '-o').textContent = nf(+$(k).value, 1) + ' %'; }
+  ['r', 'b', 'd'].forEach(function (k) { $(k).addEventListener('input', function () { rot(k); jugar(false); calcular(); dibujar(); }); });
+  alCambiarTema(dibujar);
+  calcular(); dibujar();
+})();
+</script>
+</body>
+</html>

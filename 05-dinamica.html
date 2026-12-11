@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dinámica · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="dinamica">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 05 DE 12</span><h1>Dinámica: fuerzas, pares y simulación</h1><p class="lede">Hasta ahora el robot era pura geometría: se le daban ángulos o velocidades y él los cumplía. Un robot real tiene masa, y para cambiar de velocidad hay que empujar. Este capítulo escribe las ecuaciones que relacionan los pares de los motores con el movimiento. Parte del péndulo, el robot más simple, deduce sus ecuaciones con Euler-Lagrange, las generaliza a la forma M(q) q̈ + C(q, q̇) q̇ + g(q) = τ para el brazo de dos eslabones, calcula lo mismo con la recursión de Newton-Euler y compara tres integradores (Euler, Euler semiimplícito y Runge-Kutta) para saber cuándo una simulación miente. Termina con lo que hace un simulador físico real y la brecha que queda con el robot de verdad.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>Este capítulo le agrega a la aspiradora (y al brazo) algo que la geometría no tenía: <b>masa</b>. Una aspiradora no pasa de 0 a 0,30 m/s en un instante: sus motores empujan, y cuánto tardan depende de lo que pesa. Aquí se plantea el problema con el robot más simple, un péndulo, y con el brazo planar de los capítulos <a href="03-cinematica-directa.html">3</a> y <a href="04-cinematica-inversa.html">4</a>. El control del <a href="07-control.html">capítulo 7</a> usa estas ecuaciones, y la simulación de los laboratorios del curso es una integración de ellas.</p></div></section>
+<section><h2>Cinemática frente a dinámica: posiciones o fuerzas</h2><div class="analogia"><b>Imagínalo así</b><p>Empujar un carrito de supermercado vacío o lleno de botellas: la <b>cinemática</b> describe el camino que sigue (una recta, una curva) y la <b>dinámica</b> describe cuánto hay que empujar para que lo siga. Con el carrito vacío un empujón suave basta; con el lleno, el mismo empujón apenas lo mueve y frenar cuesta el doble. La geometría del camino es la misma, la fuerza no.</p></div><div class="prose"><p>La <b>cinemática</b> (<i>kinematics</i>) relaciona posiciones y velocidades y no pregunta por qué se mueve nada: es la del capítulo 3 (de los ángulos a la pose) y la del 4 (de la pose a los ángulos). La <b>dinámica</b> (<i>dynamics</i>) relaciona esas posiciones con las <b>fuerzas y pares</b> (<i>torques</i>) que las producen. Tiene dos preguntas, una en cada sentido:</p><ul><li><b>Dinámica directa</b> (<i>forward dynamics</i>): dados los pares <span class="math">\tau</span> que aplican los motores, ¿cómo se mueve el robot? Es lo que se resuelve en una <b>simulación</b>: se calcula la aceleración y se integra en el tiempo.</li><li><b>Dinámica inversa</b> (<i>inverse dynamics</i>): dado el movimiento que se quiere, <span class="math">q(t)</span>, <span class="math">\dot q(t)</span> y <span class="math">\ddot q(t)</span>, ¿qué pares hay que aplicar? Es lo que usa un <b>controlador</b> para anticipar el esfuerzo.</li></ul><p>Para qué sirve saber esto en un robot que ya anda con un PID (<i>proportional-integral-derivative</i>, control proporcional-integral-derivativo): un brazo que se mueve despacio puede ignorar la dinámica (el PID absorbe el error), pero uno que se mueve rápido, o que carga cosas pesadas, necesita compensar los efectos de su propia inercia, la gravedad y la interacción entre articulaciones. Un robot móvil no va a poder frenar en cualquier distancia ni acelerar a cualquier ritmo: la dinámica es el límite.</p></div></section>
+<section><h2>Masa, inercia y el péndulo como robot de un eslabón</h2><div class="analogia"><b>Imagínalo así</b><p>Una puerta que gira sobre sus bisagras: empujarla cerca de la bisagra cuesta mucho, empujarla en el borde cuesta poco. No es solo cuánto pesa la puerta sino <b>cómo</b> está repartido ese peso respecto del eje: lo lejano cuenta más. Para el giro, la «masa» que importa es el <b>momento de inercia</b> (<i>moment of inertia</i>), y crece con el cuadrado de la distancia.</p></div><div class="prose"><p>El péndulo es el robot de un eslabón más simple: una masa <span class="math">m</span> en el extremo de una barra de largo <span class="math">l</span> (sin peso), que gira sobre un pivote y a la que un motor puede aplicar un par <span class="math">\tau</span>. Se mide el ángulo <span class="math">\theta</span> desde la vertical hacia abajo. La masa se mueve en una circunferencia de radio <span class="math">l</span>; su <b>momento de inercia</b> respecto del pivote es <span class="math">I = m l^2</span>. La gravedad, <span class="math">m g</span> hacia abajo, se reparte en dos: una componente a lo largo de la barra (la tensa y no mueve nada) y otra perpendicular, <span class="math">m g \sin\theta</span>, que tira de la masa hacia la vertical. El equivalente rotacional de <span class="math">F = ma</span> es <span class="math">\tau_{\text{total}} = I\ddot\theta</span>, y el par de la gravedad respecto del pivote es <span class="math">-m g l \sin\theta</span>. Entonces:</p><div class="math-display">m l^2\,\ddot\theta + m g l \sin\theta = \tau</div><p>Con <span class="math">m</span> = 1 kg, <span class="math">l</span> = 1 m y <span class="math">g</span> = 9,81 m/s², sin motor (<span class="math">\tau = 0</span>), la ecuación es <b>no lineal</b> por el <span class="math">\sin\theta</span>. Para ángulos chicos, <span class="math">\sin\theta \approx \theta</span> y queda <span class="math">\ddot\theta = -(g/l)\,\theta</span>, un <b>oscilador armónico</b> (<i>harmonic oscillator</i>: lo que se mueve de un lado a otro como un resorte) de frecuencia <span class="math">\omega_0 = \sqrt{g/l}</span> = 3,13 rad/s y periodo</p><div class="math-display">T_0 = 2\pi\sqrt{\frac{l}{g}} = 2\pi\sqrt{\frac{1}{9{,}81}} = 2{,}006\ \text{s}</div><p>No depende de la masa: una masa mayor pesa más pero también cuesta más acelerar, y se cancelan. Para ángulos grandes no se cumple y el periodo crece: soltado desde 60° es de 2,15 s, desde 90°, 2,37 s, y desde 120°, 2,75 s (esas cifras salen de integrar la ecuación completa, sin la aproximación). Es la primera lección de la dinámica de robots: la linealización funciona cerca de un punto, y fuera de él, no.</p></div><figure class="fig fig-esquema" id="05-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="El péndulo como robot de un eslabón. Una masa de 1 kilogramo en el extremo de una barra de 1 metro, ángulo theta medido desde la vertical. La gravedad m g se descompone en una componente tangencial m g sen theta que frena el giro y otra radial que tensa la barra. La ecuación del movimiento es m l al cuadrado theta doble punto más m g l sen theta igual al par tau del motor. Para ángulos chicos el periodo es 2 pi raíz de l entre g, 2,006 segundos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f05d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f05d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f05d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f05d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL PÉNDULO: UN ROBOT DE UN ESLABÓN</text>
+<path d="M100 70L280 70" class="ln" style="stroke:var(--muted);stroke-width:3;"/>
+<path d="M190 70L190 320" class="ln" style="stroke:var(--muted);stroke-width:1.2;stroke-dasharray:5 4;"/>
+<path d="M190 70L321.9 258.4" class="ln" style="stroke:var(--accent);stroke-width:5;fill:none;"/>
+<circle cx="190" cy="70" r="6" style="fill:var(--card);stroke:var(--ink);stroke-width:2;"/>
+<circle cx="321.9" cy="258.4" r="20" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:3;"/>
+<text x="321.9" y="262.4" class="t t-b" text-anchor="middle">m</text>
+<path d="M190 140L191.8 140L193.6 139.9L195.3 139.8L197.1 139.6L198.9 139.4L200.6 139.2L202.4 138.9L204.2 138.6L205.9 138.2L207.6 137.7L209.3 137.3L211 136.8L212.7 136.2L214.4 135.6L216.1 135L217.7 134.3L219.4 133.5L221 132.8L222.5 132L224.1 131.1L225.7 130.2L227.2 129.3L228.7 128.3L230.2 127.3" class="ln" style="stroke:var(--warm);stroke-width:2;fill:none;"/>
+<text x="204" y="166" class="t t-b" text-anchor="start" style="fill:var(--warm)">θ</text>
+<text x="268" y="158.2" class="t t-s t-b" text-anchor="start">l = 1 m</text>
+<path d="M321.9 278.4L321.9 358.4" class="ln" style="stroke:var(--warm);stroke-width:2.4;" marker-end="url(#f05d1-w)"/>
+<text x="329.9" y="358.4" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">m g</text>
+<text x="100" y="58" class="t t-s" text-anchor="start">pivote con motor: par τ</text>
+<path d="M165.4 87.2L166.9 89.1L168.5 90.9L170.2 92.6L172.1 94.1L174.1 95.4L176.1 96.6L178.3 97.6L180.6 98.5L182.9 99.1L185.2 99.6L187.6 99.9L190 100L192.4 99.9L194.8 99.6L197.1 99.1L199.4 98.5L201.7 97.6L203.9 96.6L205.9 95.4L207.9 94.1L209.8 92.6L211.5 90.9L213.1 89.1L214.6 87.2" class="ln" style="stroke:var(--good);stroke-width:2.4;fill:none;" marker-end="url(#f05d1-g)"/>
+<text x="156" y="114" class="t t-b" text-anchor="start" style="fill:var(--good)">τ</text>
+<rect x="440" y="44" width="400" height="336" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="456" y="70" class="t t-s t-b" text-anchor="start">Del triángulo de fuerzas a la ecuación</text>
+<text x="456" y="98" class="t t-s t-mono t-b" text-anchor="start">m g sen θ</text>
+<text x="560" y="98" class="t t-s t-m" text-anchor="start">componente que tira de la masa hacia la vertical</text>
+<text x="456" y="122" class="t t-s t-mono t-b" text-anchor="start">m g cos θ</text>
+<text x="560" y="122" class="t t-s t-m" text-anchor="start">componente que tensa la barra: no mueve nada</text>
+<text x="456" y="146" class="t t-s t-mono t-b" text-anchor="start">m l² θ̈</text>
+<text x="560" y="146" class="t t-s t-m" text-anchor="start">inercia de giro: I θ̈ con I = m l²</text>
+<rect x="456" y="176" width="368" height="44" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="640" y="204" class="t t-b t-mono" text-anchor="middle">m l² θ̈ + m g l sen θ = τ</text>
+<text x="456" y="248" class="t t-s t-b" text-anchor="start">Ángulos chicos (sen θ ≈ θ): oscilador armónico</text>
+<text x="456" y="270" class="t t-s t-mono" text-anchor="start">T = 2π √(l/g) = 2π √(1/9,81) = 2,006 s</text>
+<text x="456" y="298" class="t t-s t-mono" text-anchor="start">Soltado a 60°: T = 2,15 s; a 90°: 2,37 s; a 120°: 2,75 s</text>
+<text x="456" y="322" class="t t-s t-m" text-anchor="start">El periodo crece con la amplitud: el péndulo real no es lineal.</text>
+<text x="456" y="354" class="t t-s t-m" text-anchor="start">Con τ = 0 es un péndulo libre; con τ ≠ 0 es un robot de un eslabón.</text>
+</svg></div><figcaption><b>El péndulo como robot de un eslabón.</b> Masa de 1 kg en una barra de 1 m, ángulo <span class="math">\theta</span> desde la vertical. El peso <span class="math">mg</span> se descompone en una parte que tensa la barra y otra, <span class="math">mg\sin\theta</span>, que tira hacia la vertical. A la derecha, la ecuación, el periodo de 2,006 s para ángulos chicos y cómo crece con la amplitud.</figcaption></figure></section>
+<section><h2>Las ecuaciones de Euler-Lagrange</h2><div class="prose"><p>Deducir las ecuaciones con fuerzas funciona con un péndulo y se enreda con dos eslabones, donde cada pieza empuja a la otra. El método de <b>Lagrange</b> (<i>Lagrangian mechanics</i>) evita las fuerzas internas y trabaja solo con dos <b>energías</b>, y funciona con las coordenadas que uno elija (los ángulos de las articulaciones). Se define el <b>lagrangiano</b> como la energía cinética menos la potencial, <span class="math">\mathcal{L} = T - V</span>, y las ecuaciones de <b>Euler-Lagrange</b> (<i>Euler-Lagrange equations</i>) son, para cada coordenada <span class="math">q_i</span>:</p><div class="math-display">\frac{d}{dt}\frac{\partial \mathcal{L}}{\partial \dot q_i} - \frac{\partial \mathcal{L}}{\partial q_i} = \tau_i</div><p>Aplicadas al péndulo, con <span class="math">T = \tfrac12 m l^2\dot\theta^2</span> y <span class="math">V = -m g l\cos\theta</span> (con el cero en el pivote):</p><div class="math-display">\frac{\partial \mathcal{L}}{\partial\dot\theta} = m l^2\dot\theta \;\Rightarrow\; \frac{d}{dt}(m l^2\dot\theta) = m l^2\ddot\theta, \qquad \frac{\partial \mathcal{L}}{\partial\theta} = -m g l \sin\theta \;\Rightarrow\; m l^2\ddot\theta + m g l\sin\theta = \tau</div><p>La misma ecuación, sin dibujar una sola fuerza. La ventaja se ve con <b>dos eslabones</b>, el brazo del capítulo 4 en un plano vertical (la gravedad actúa en <span class="math">-y</span>), con una masa puntual <span class="math">m_1</span> en el extremo del primero y <span class="math">m_2</span> en el del segundo, y ángulos relativos. La posición de la segunda masa es la de la cinemática directa, y su velocidad al cuadrado,</p><div class="math-display">v_2^2 = l_1^2\dot q_1^2 + l_2^2(\dot q_1 + \dot q_2)^2 + 2 l_1 l_2\cos q_2\;\dot q_1(\dot q_1 + \dot q_2)</div><p>da la energía cinética total <span class="math">T = \tfrac12 m_1 l_1^2\dot q_1^2 + \tfrac12 m_2 v_2^2</span>. La potencial es <span class="math">V = (m_1 + m_2)\,g\,l_1\sin q_1 + m_2\,g\,l_2\sin(q_1+q_2)</span>. Al derivar según la receta, el resultado se ordena en una forma que sirve para todos los robots.</p></div></section>
+<section><h2>La forma M(q)q̈ + C(q, q̇)q̇ + g(q) = τ</h2><div class="prose"><p>Para <b>cualquier</b> robot articulado (un brazo, un humanoide, una pierna) las ecuaciones de Euler-Lagrange tienen la misma estructura:</p><div class="math-display">M(q)\,\ddot q + C(q,\dot q)\,\dot q + g(q) = \tau</div><ul><li><span class="math">M(q)</span> es la <b>matriz de masa</b> o de inercia (<i>mass matrix</i>): simétrica, definida positiva y <b>depende de la postura</b>. Dice cuánto cuesta acelerar cada articulación, incluida la influencia de las demás.</li><li><span class="math">C(q,\dot q)\,\dot q</span> reúne los términos de <b>Coriolis y centrífugos</b> (<i>Coriolis and centrifugal terms</i>): fuerzas que aparecen porque otras partes giran. Son cuadráticos en la velocidad: despreciables despacio y grandes rápido.</li><li><span class="math">g(q)</span> es el <b>vector de gravedad</b> (<i>gravity vector</i>): los pares que sostienen el robot quieto.</li><li><span class="math">\tau</span> son los pares de los motores: lo único que el robot puede elegir.</li></ul><p>Para el brazo de dos eslabones, con <span class="math">h = -m_2 l_1 l_2\sin q_2</span>:</p><div class="math-display">M = \begin{pmatrix} (m_1 + m_2) l_1^2 + m_2 l_2^2 + 2 m_2 l_1 l_2\cos q_2 &amp; m_2 l_2^2 + m_2 l_1 l_2\cos q_2 \\ m_2 l_2^2 + m_2 l_1 l_2\cos q_2 &amp; m_2 l_2^2 \end{pmatrix}, \quad C = \begin{pmatrix} h\dot q_2 &amp; h(\dot q_1 + \dot q_2) \\ -h\dot q_1 &amp; 0 \end{pmatrix}</div><div class="math-display">g = \begin{pmatrix} (m_1 + m_2)\,g\,l_1\cos q_1 + m_2\,g\,l_2\cos(q_1 + q_2) \\ m_2\,g\,l_2\cos(q_1 + q_2) \end{pmatrix}</div><p>Se lee con números. Con dos masas de 1 kg y dos eslabones de 1 m, <b>quieto y horizontal</b> (<span class="math">q_1 = q_2 = 0</span>), <span class="math">\dot q = \ddot q = 0</span> y solo cuenta la gravedad: <span class="math">\tau_1 = 3 \cdot 9{,}81 = 29{,}43</span> N·m y <span class="math">\tau_2 = 9{,}81</span> N·m. El motor del hombro carga con el brazo entero, tres veces lo que el del codo, aunque sostengan lo mismo. Con el brazo plegado, el hombro sostendría mucho menos. Y con <span class="math">M</span>: la inercia del hombro es 5 kg·m² con el brazo estirado (<span class="math">q_2 = 0</span>, <span class="math">M_{11} = 2 + 1 + 2 = 5</span>) y 3 kg·m² con el codo a 90° (<span class="math">M_{11} = 2 + 1 + 0 = 3</span>): el brazo estirado cuesta casi el doble de acelerar.</p></div><figure class="fig fig-esquema" id="05-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="La ecuación de movimiento de un robot M de q por q doble punto más C de q y q punto por q punto más g de q igual a tau. A la izquierda cada término con su significado: matriz de masa o inercia, términos de Coriolis y centrífugos, y gravedad. A la derecha, la dinámica directa, que va de los pares a las aceleraciones y se integra para obtener el movimiento, y la dinámica inversa, que va de la trayectoria deseada a los pares necesarios." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f05d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f05d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f05d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f05d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">M(q) q̈ + C(q, q̇) q̇ + g(q) = τ</text>
+<rect x="20" y="44" width="400" height="372" rx="8" class="caja" style="fill:var(--card);"/>
+<rect x="34" y="62" width="372" height="82" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2;"/>
+<text x="48" y="88" class="t t-b t-mono" text-anchor="start" style="fill:var(--accent)">M(q) q̈</text>
+<text x="180" y="88" class="t t-s t-b" text-anchor="start">inercia</text>
+<text x="48" y="112" class="t t-s" text-anchor="start">cuánto cuesta acelerar; depende de la postura:</text>
+<text x="48" y="128" class="t t-s t-m" text-anchor="start">con el brazo estirado pesa más que plegado</text>
+<rect x="34" y="152" width="372" height="82" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<text x="48" y="178" class="t t-b t-mono" text-anchor="start" style="fill:var(--warm)">C(q, q̇) q̇</text>
+<text x="180" y="178" class="t t-s t-b" text-anchor="start">Coriolis y centrífugo</text>
+<text x="48" y="202" class="t t-s" text-anchor="start">fuerzas que aparecen al girar a la vez</text>
+<text x="48" y="218" class="t t-s t-m" text-anchor="start">varias articulaciones; crecen con q̇²</text>
+<rect x="34" y="242" width="372" height="82" rx="8" class="caja" style="fill:var(--card);stroke:var(--good);stroke-width:2;"/>
+<text x="48" y="268" class="t t-b t-mono" text-anchor="start" style="fill:var(--good)">g(q)</text>
+<text x="180" y="268" class="t t-s t-b" text-anchor="start">gravedad</text>
+<text x="48" y="292" class="t t-s" text-anchor="start">el par que sostiene el brazo quieto;</text>
+<text x="48" y="308" class="t t-s t-m" text-anchor="start">brazo de 1 m con 2 masas de 1 kg: 29,43 N·m</text>
+<rect x="34" y="332" width="372" height="82" rx="8" class="caja" style="fill:var(--card);stroke:var(--muted);stroke-width:2;"/>
+<text x="48" y="358" class="t t-b t-mono" text-anchor="start">τ</text>
+<text x="180" y="358" class="t t-s t-b" text-anchor="start">pares de los motores</text>
+<text x="48" y="382" class="t t-s" text-anchor="start">lo que el robot puede elegir:</text>
+<text x="48" y="398" class="t t-s t-m" text-anchor="start">su única entrada</text>
+<rect x="450" y="44" width="390" height="178" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="464" y="66" class="t t-s t-b" text-anchor="start">Dinámica directa (simular)</text>
+<rect x="464" y="84" width="76" height="44" rx="8" class="caja" style="fill:var(--accent-soft);"/>
+<text x="502" y="111" class="t t-s t-b" text-anchor="middle">pares τ</text>
+<rect x="562" y="84" width="170" height="44" rx="8" class="caja"/>
+<text x="647" y="105" class="t t-s t-mono" text-anchor="middle">q̈ = M⁻¹(τ − C q̇ − g)</text>
+<text x="647" y="120" class="t t-xs t-m" text-anchor="middle">ecuación de movimiento</text>
+<rect x="754" y="84" width="70" height="44" rx="8" class="caja"/>
+<text x="789" y="111" class="t t-b" text-anchor="middle">∫ ∫</text>
+<path d="M542 106L560 106" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f05d2-m)"/>
+<path d="M734 106L752 106" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f05d2-m)"/>
+<text x="464" y="156" class="t t-s" text-anchor="start">q(t), q̇(t): el robot se mueve en la simulación</text>
+<text x="464" y="176" class="t t-s t-m" text-anchor="start">Hace falta integrar en el tiempo: Euler, semiimplícito, Runge-Kutta.</text>
+<text x="464" y="196" class="t t-s t-m" text-anchor="start">Es lo que hace cualquier simulador físico en cada paso.</text>
+<rect x="450" y="238" width="390" height="178" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="464" y="260" class="t t-s t-b" text-anchor="start">Dinámica inversa (controlar)</text>
+<rect x="464" y="278" width="76" height="44" rx="8" class="caja" style="fill:var(--accent-soft);"/>
+<text x="502" y="296" class="t t-s t-b t-mono" text-anchor="middle">q, q̇, q̈</text>
+<text x="502" y="312" class="t t-xs t-m" text-anchor="middle">deseados</text>
+<rect x="562" y="278" width="170" height="44" rx="8" class="caja"/>
+<text x="647" y="299" class="t t-s t-mono" text-anchor="middle">τ = M q̈ + C q̇ + g</text>
+<text x="647" y="314" class="t t-xs t-m" text-anchor="middle">sin integrar nada</text>
+<rect x="754" y="278" width="70" height="44" rx="8" class="caja"/>
+<text x="789" y="305" class="t t-s t-b" text-anchor="middle">motores</text>
+<path d="M542 300L560 300" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f05d2-m)"/>
+<path d="M734 300L752 300" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f05d2-m)"/>
+<text x="464" y="350" class="t t-s" text-anchor="start">Par de pre-alimentación del control por par calculado</text>
+<text x="464" y="370" class="t t-s t-m" text-anchor="start">(computed torque): cancela la dinámica y deja un sistema</text>
+<text x="464" y="390" class="t t-s t-m" text-anchor="start">lineal que el PID del capítulo 7 sí sabe controlar.</text>
+</svg></div><figcaption><b>La ecuación de movimiento y sus dos usos.</b> A la izquierda, los términos de <span class="math">M(q)\ddot q + C(q,\dot q)\dot q + g(q) = \tau</span> con su significado. A la derecha, la dinámica directa (de los pares a la aceleración y, integrando dos veces, al movimiento) y la dinámica inversa (de la trayectoria deseada a los pares, sin integrar nada).</figcaption></figure><div class="prose"><p>De esa ecuación salen los dos usos. <b>Dinámica directa</b>: se despeja la aceleración, <span class="math">\ddot q = M^{-1}\big(\tau - C\dot q - g\big)</span>, y se integra. <b>Dinámica inversa</b>: se evalúa el lado izquierdo con la trayectoria deseada y sale el par: es el <b>control por par calculado</b> (<i>computed torque control</i>), que cancela la dinámica y deja un sistema que el PID del capítulo 7 controla bien. Además, en la forma <span class="math">M\ddot q + C\dot q + g = \tau</span> hay una propiedad sutil que usan las demostraciones de estabilidad: <span class="math">\dot M - 2C</span> es antisimétrica, lo que equivale a decir que el robot sin motores no crea energía: la que no se disipa, se conserva.</p></div><div class="lab" id="05-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Péndulo doble: mueve masas y largos y mira el caos aparecer</h3></div><p class="hint">Es el brazo de dos eslabones de arriba, en un plano vertical, integrado con Runge-Kutta de cuarto orden y <span class="math">\Delta t</span> = 0,01 s. Se simulan <b>dos</b> péndulos a la vez: el azul y un gemelo naranja cuyo <span class="math">q_1</span> inicial difiere en 0,001 rad (0,06°). La gráfica de la derecha mide la distancia entre los dos en escala logarítmica. Con los valores de partida (dos masas de 1 kg, dos brazos de 1 m, <span class="math">q_1</span> = 0° y <span class="math">q_2</span> = −90°, es decir, el primero horizontal y el segundo colgando) pulsa «Iniciar»: durante unos segundos los dos péndulos se confunden, y la distancia sube sin parar hasta pasar de 1 rad a los 23,4 s; después ya no tienen nada que ver. Es el <b>caos determinista</b> (<i>deterministic chaos</i>): las ecuaciones son exactas y no tienen azar, pero una diferencia mínima se multiplica sin límite. La energía total, en cambio, se conserva: a los 40 s ha cambiado 0,007 %, y esa es la medida de que el integrador es bueno. Con «Otra semilla» salen ángulos al azar: la primera pulsación da <span class="math">q_1</span> = 35° y <span class="math">q_2</span> = −20°, y se separan a los 5,7 s; la segunda, 125° y 60°, a los 8,3 s. Mueve las masas: con <span class="math">m_1</span> = 3 kg y <span class="math">m_2</span> = 0,5 kg el primer cruce de 1 rad llega a los 9 s. Y no todo se vuelve caótico: con el brazo colgando casi quieto (<span class="math">q_1</span> = −85°, <span class="math">q_2</span> = 5°) los gemelos se mantienen a 0,0005 rad aun pasados 60 s. Con <span class="math">m_1</span> = 0,2 kg y <span class="math">m_2</span> = 3 kg la energía baja 33 % en 60 s: a <span class="math">\Delta t</span> = 0,01 s el integrador ya no es suficiente, que es el tema de la sección siguiente.</p><style>
+[id="05-lab-1"] .r51-par{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="05-lab-1"] .r51-par figure{margin:0;display:grid;gap:4px}
+[id="05-lab-1"] .r51-par figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="05-lab-1"] .r51-par canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+@media (max-width:700px){[id="05-lab-1"] .r51-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Masa m₁ (kg) <output id="r51-m1-o">1,0</output><input id="r51-m1" type="range" min="0.2" max="3" step="0.1" value="1" aria-label="Masa de la primera esfera, en kilogramos"></label>
+  <label class="ctl">Masa m₂ (kg) <output id="r51-m2-o">1,0</output><input id="r51-m2" type="range" min="0.2" max="3" step="0.1" value="1" aria-label="Masa de la segunda esfera, en kilogramos"></label>
+  <label class="ctl">Largo l₁ (m) <output id="r51-l1-o">1,0</output><input id="r51-l1" type="range" min="0.3" max="1.5" step="0.1" value="1" aria-label="Largo del primer brazo, en metros"></label>
+  <label class="ctl">Largo l₂ (m) <output id="r51-l2-o">1,0</output><input id="r51-l2" type="range" min="0.3" max="1.5" step="0.1" value="1" aria-label="Largo del segundo brazo, en metros"></label>
+  <label class="ctl">Ángulo inicial q₁ (°) <output id="r51-a1-o">0</output><input id="r51-a1" type="range" min="-180" max="180" step="5" value="0" aria-label="Ángulo inicial del primer brazo desde el eje horizontal, en grados"></label>
+  <label class="ctl">Ángulo inicial q₂ (°) <output id="r51-a2-o">-90</output><input id="r51-a2" type="range" min="-180" max="180" step="5" value="-90" aria-label="Ángulo inicial del segundo brazo respecto del primero, en grados"></label>
+</div>
+<div class="btns">
+  <button type="button" id="r51-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r51-reset">Reiniciar</button>
+  <button type="button" id="r51-seed">Otra semilla (ángulos al azar)</button>
+</div>
+<div class="r51-par">
+  <figure><canvas id="r51-c" width="560" height="460" role="img" aria-label="Péndulo doble en un plano vertical: el péndulo real en el color de énfasis, su gemelo con una diferencia inicial de una milésima de radián en el color cálido, y el rastro de la segunda esfera"></canvas><figcaption>Azul: el péndulo. Naranja: su gemelo, con q₁ distinto en 0,001 rad. Línea fina: rastro de la segunda esfera</figcaption></figure>
+  <figure><canvas id="r51-g" width="360" height="300" role="img" aria-label="Distancia entre los dos péndulos gemelos en escala logarítmica en función del tiempo"></canvas><figcaption>Distancia entre los gemelos (rad, escala logarítmica) contra el tiempo</figcaption></figure>
+</div>
+<div class="readout texto" id="r51-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Newton-Euler recursivo</h2><div class="prose"><p>Lagrange da una fórmula elegante y cómoda para el análisis, pero para calcular los pares de un robot de 6 u 8 articulaciones, en tiempo real, hay un camino más barato: la <b>formulación de Newton-Euler recursiva</b> (<i>recursive Newton-Euler</i>; la de Luh, Walker y Paul, 1980). En lugar de escribir <span class="math">M</span>, <span class="math">C</span> y <span class="math">g</span> y multiplicarlos, se aplican <b>las leyes de Newton y de Euler a cada eslabón</b>, pasando información de eslabón en eslabón, en dos barridas:</p><ol class="steps"><li><span><b>Hacia afuera</b>, de la base a la punta: la velocidad angular, la aceleración angular y la aceleración lineal de cada eslabón se calculan a partir de las del anterior y de <span class="math">\dot q</span>, <span class="math">\ddot q</span>. La <b>gravedad</b> entra como un truco elegante: se supone que la base <b>acelera hacia arriba</b> con <span class="math">a_0 = g</span> y así cada masa «siente» su peso sin ningún término extra.</span></li><li><span><b>Hacia adentro</b>, de la punta a la base: la fuerza que necesita cada masa es <span class="math">F_i = m_i a_i</span>, y la fuerza y el par que cada articulación tiene que transmitir al eslabón anterior se acumulan en el camino de vuelta. El par de la articulación es la componente del par acumulado a lo largo de su eje.</span></li></ol><p>Para el brazo de dos eslabones con masas en los extremos, y con <span class="math">r_1</span> y <span class="math">r_2</span> los vectores de cada eslabón, el movimiento plano se escribe así (con <span class="math">\alpha \times r</span> el giro y <span class="math">-\omega^2 r</span> la aceleración centrípeta):</p><div class="math-display">a_1 = a_0 + \alpha_1 \times r_1 - \omega_1^2 r_1, \qquad a_2 = a_1 + \alpha_2 \times r_2 - \omega_2^2 r_2</div><div class="math-display">\tau_2 = r_2 \times m_2 a_2, \qquad \tau_1 = \tau_2 + r_1 \times m_2 a_2 + r_1 \times m_1 a_1</div><p>con <span class="math">\omega_1 = \dot q_1</span>, <span class="math">\alpha_1 = \ddot q_1</span>, <span class="math">\omega_2 = \dot q_1 + \dot q_2</span> y <span class="math">\alpha_2 = \ddot q_1 + \ddot q_2</span>. El costo crece <b>linealmente</b> con el número de eslabones, <span class="math">O(n)</span>, y no hay ninguna matriz que invertir. Las dos formulaciones dan <b>exactamente los mismos pares</b>, porque describen la misma física: la práctica de abajo los calcula de las dos maneras para mil estados al azar y la mayor diferencia es de 10⁻¹⁴ N·m (el error de redondeo del computador). En la práctica, las bibliotecas de robótica usan Newton-Euler y variantes (como el algoritmo del cuerpo articulado de Roy Featherstone) para la dinámica inversa y directa de muchos eslabones.</p></div><figure class="fig fig-flujo" id="05-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="La recursión de Newton-Euler para el brazo de dos eslabones. En el paso hacia afuera, de la base a la punta, se propagan la velocidad angular, la aceleración angular y la aceleración lineal de cada masa, con la gravedad como una aceleración g hacia arriba de la base. En el paso hacia adentro, de la punta a la base, se propagan las fuerzas y los pares: la fuerza sobre cada masa es su masa por su aceleración y el par de cada articulación es el momento de esas fuerzas." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f05d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f05d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f05d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f05d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">NEWTON-EULER: HACIA AFUERA SE PROPAGA EL MOVIMIENTO, HACIA ADENTRO LAS FUERZAS</text>
+<rect x="60" y="160" width="190" height="70" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="155" y="202" class="t t-b" text-anchor="middle">Base</text>
+<rect x="330" y="160" width="190" height="70" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="425" y="202" class="t t-b" text-anchor="middle">Eslabón 1</text>
+<rect x="600" y="160" width="190" height="70" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="695" y="202" class="t t-b" text-anchor="middle">Eslabón 2 (punta)</text>
+<text x="155" y="176" class="t t-xs t-mono" text-anchor="middle">a₀ = (0, g)</text>
+<text x="425" y="176" class="t t-xs t-m" text-anchor="middle">articulación 1: q₁</text>
+<text x="695" y="176" class="t t-xs t-m" text-anchor="middle">articulación 2: q₂</text>
+<path d="M252 178L328 178" class="ln" style="stroke:var(--muted);stroke-width:1.2;"/>
+<path d="M522 178L598 178" class="ln" style="stroke:var(--muted);stroke-width:1.2;"/>
+<text x="20" y="62" class="t t-s t-b" text-anchor="start" style="fill:var(--accent)">1. Hacia afuera (de la base a la punta): cinemática</text>
+<path d="M210 140L370 140" class="ln" style="stroke:var(--accent);stroke-width:2.4;" marker-end="url(#f05d3-a)"/>
+<path d="M480 140L640 140" class="ln" style="stroke:var(--accent);stroke-width:2.4;" marker-end="url(#f05d3-a)"/>
+<text x="318" y="124" class="t t-s t-mono" text-anchor="middle">ω₁ = q̇₁   α₁ = q̈₁</text>
+<text x="318" y="106" class="t t-s t-mono" text-anchor="middle">a₁ = a₀ + α₁ × r₁ − ω₁² r₁</text>
+<text x="588" y="124" class="t t-s t-mono" text-anchor="middle">ω₂ = q̇₁ + q̇₂   α₂ = q̈₁ + q̈₂</text>
+<text x="588" y="106" class="t t-s t-mono" text-anchor="middle">a₂ = a₁ + α₂ × r₂ − ω₂² r₂</text>
+<text x="20" y="254" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">2. Hacia adentro (de la punta a la base): fuerzas y pares</text>
+<path d="M640 274L480 274" class="ln" style="stroke:var(--warm);stroke-width:2.4;" marker-end="url(#f05d3-w)"/>
+<path d="M370 274L210 274" class="ln" style="stroke:var(--warm);stroke-width:2.4;" marker-end="url(#f05d3-w)"/>
+<text x="695" y="304" class="t t-s t-mono" text-anchor="middle">F₂ = m₂ a₂</text>
+<text x="695" y="322" class="t t-s t-mono t-b" text-anchor="middle">τ₂ = r₂ × F₂</text>
+<text x="425" y="304" class="t t-s t-mono" text-anchor="middle">F₁ = m₁ a₁</text>
+<text x="425" y="322" class="t t-s t-mono t-b" text-anchor="middle">τ₁ = τ₂ + r₁ × F₂ + r₁ × F₁</text>
+<text x="155" y="304" class="t t-s t-m" text-anchor="middle">los pares llegan a la base</text>
+<rect x="20" y="340" width="820" height="44" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="34" y="366" class="t t-s" text-anchor="start">Cuesta O(n) para n eslabones, sin invertir ninguna matriz; da los mismos pares que Lagrange (la práctica lo comprueba, diferencia de 10⁻¹⁴ N·m).</text>
+</svg></div><figcaption><b>Newton-Euler en dos barridas.</b> Arriba, hacia afuera: de la base (que «acelera» a <span class="math">g</span> hacia arriba) a la punta, se propagan velocidad y aceleración de cada eslabón. Abajo, hacia adentro: de la punta a la base, cada eslabón transmite la fuerza <span class="math">F = ma</span> y el par que acumula, hasta que se obtienen los pares de las articulaciones.</figcaption></figure></section>
+<section><h2>Integrar en el tiempo: Euler, Euler semiimplícito y Runge-Kutta</h2><div class="analogia"><b>Imagínalo así</b><p>Conduces de noche con los faros apagados y solo miras el velocímetro cada segundo: calculas dónde estás sumando «velocidad por un segundo». Si el camino es recto y la velocidad constante, aciertas. Si hay curvas, cada segundo acumulas un pequeño error y ese error se acumula. Mirar el velocímetro más a menudo (un paso de tiempo más corto) o usar un cálculo más inteligente que tome en cuenta la curva que viene son las dos formas de mejorar.</p></div><div class="prose"><p>Para simular hay que resolver <span class="math">\dot s = f(s)</span>, con el estado <span class="math">s = (q, \dot q)</span> y <span class="math">f</span> dada por la dinámica directa. El <b>paso de tiempo</b> <span class="math">\Delta t</span> (por omisión 0,01 s en el curso) es lo que se avanza cada vez. Tres <b>integradores</b> (<i>integrators</i>) clásicos, con el péndulo <span class="math">\dot\theta = \omega</span>, <span class="math">\dot\omega = -(g/l)\sin\theta</span>:</p><p><b>Euler explícito</b> (<i>explicit Euler</i>): avanza con la pendiente del inicio del paso.</p><div class="math-display">\theta_{k+1} = \theta_k + \Delta t\,\omega_k, \qquad \omega_{k+1} = \omega_k + \Delta t\,\big(-(g/l)\sin\theta_k\big)</div><p>Es lo primero que uno escribe, y lo peor: para un oscilador <b>siempre gana energía</b>. Para <span class="math">\ddot\theta = -\omega_0^2\theta</span>, cada paso multiplica la amplitud por <span class="math">\sqrt{1 + \omega_0^2\Delta t^2} &gt; 1</span>, sin importar cuán pequeño sea <span class="math">\Delta t</span>: el error por paso es <span class="math">O(\Delta t^2)</span> y el global, <span class="math">O(\Delta t)</span>, pero lo grave es que es <b>sistemático</b> y siempre del mismo signo.</p><p><b>Euler semiimplícito</b> (<i>semi-implicit</i> o <i>symplectic Euler</i>): un cambio mínimo, actualizar primero la velocidad y calcular la posición con la velocidad <b>nueva</b>.</p><div class="math-display">\omega_{k+1} = \omega_k + \Delta t\,\big(-(g/l)\sin\theta_k\big), \qquad \theta_{k+1} = \theta_k + \Delta t\,\omega_{k+1}</div><p>Cuesta lo mismo y no gana energía: la <b>conserva en promedio</b> (es simpléctico: preserva el área en el <b>plano de fase</b> (<i>phase plane</i>), el gráfico de la posición contra la velocidad) y el error oscila alrededor del valor correcto en lugar de crecer. Es el integrador por omisión de muchos motores de juegos y de simulación.</p><p><b>Runge-Kutta de cuarto orden</b> (RK4, <i>fourth-order Runge-Kutta</i>; Runge, 1895, y Kutta, 1901): evalúa la pendiente cuatro veces dentro del paso y las promedia con pesos 1, 2, 2 y 1:</p><div class="math-display">s_{k+1} = s_k + \frac{\Delta t}{6}\,\big(k_1 + 2k_2 + 2k_3 + k_4\big), \quad k_1 = f(s_k),\ k_2 = f\!\big(s_k + \tfrac{\Delta t}{2}k_1\big),\ k_3 = f\!\big(s_k + \tfrac{\Delta t}{2}k_2\big),\ k_4 = f(s_k + \Delta t\,k_3)</div><p>Su error global es <span class="math">O(\Delta t^4)</span>: dividir el paso entre 10 baja el error unas 10.000 veces, a cambio de cuatro evaluaciones de la dinámica por paso. (Runge-Kutta y los métodos numéricos en general están a fondo en <a href="https://aaramirez.github.io/mate-analisis-numerico/temario.html" target="_blank" rel="noopener">Análisis numérico</a>; la animación de personajes usa los mismos integradores, en <a href="https://aaramirez.github.io/computacion-grafica/13-animacion-y-fisica.html" target="_blank" rel="noopener">Computación gráfica</a>.)</p><p>Para ver la diferencia con números: el péndulo de 1 kg y 1 m, soltado desde 90° (energía inicial <span class="math">m g l</span> = 9,81 J) y simulado 10 s. Con <span class="math">\Delta t</span> = 0,01 s, Euler termina con <b>+70,2 %</b> de energía (lleva el péndulo hacia un balanceo mucho más amplio), el semiimplícito con −0,6 % (su peor desviación en todo el recorrido: 1,4 %) y RK4 con una desviación menor que 0,001 %. Con <span class="math">\Delta t</span> = 0,1 s, Euler llega a +473 % (el péndulo da vueltas completas), el semiimplícito sigue acotado (−2,2 %, con un máximo de 15 %) y RK4 pierde 0,1 %. Con <span class="math">\Delta t</span> = 0,2 s, Euler +860 %, semiimplícito +3,3 % y RK4 −2,0 %.</p></div><figure class="fig fig-comparacion" id="05-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="Cómo se comportan tres integradores en el plano de fase del oscilador armónico con paso de tiempo 0,5. El Euler explícito se aleja en espiral y gana energía. El Euler semiimplícito recorre una elipse cerrada que no gana ni pierde energía en promedio. El Runge-Kutta de cuarto orden sigue la circunferencia exacta con un error muy pequeño por paso." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f05d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f05d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f05d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f05d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">TRES INTEGRADORES EN EL PLANO DE FASE (θ'' = −θ, Δt = 0,5, POSICIÓN HORIZONTAL, VELOCIDAD VERTICAL)</text>
+<rect x="20" y="40" width="268" height="360" rx="8" class="caja" style="fill:var(--card);"/>
+<path d="M34 210L274 210" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M154 330L154 90" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<circle cx="154" cy="210" r="60" style="fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:5 4;"/>
+<path d="M214 210L214 240L199 270L169 292.5L127.8 300L82.8 286.9L44.3 251.2L23.7 196.4L30.5 131.2L69.9 69.5" class="ln" style="stroke:var(--warm);stroke-width:2.4;fill:none;"/>
+<circle cx="214" cy="210" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="214" cy="240" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="199" cy="270" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="169" cy="292.5" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="127.8" cy="300" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="82.8" cy="286.9" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="44.3" cy="251.2" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="23.7" cy="196.4" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="30.5" cy="131.2" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<circle cx="69.9" cy="69.5" r="2.6" style="fill:var(--warm);stroke:none;stroke-width:1.6;"/>
+<text x="154" y="62" class="t t-b" text-anchor="middle" style="fill:var(--warm)">Euler explícito</text>
+<text x="154" y="352" class="t t-s" text-anchor="middle">gana energía: espiral hacia afuera</text>
+<text x="154" y="372" class="t t-s t-m" text-anchor="middle">|x|² crece ×1,25 por paso</text>
+<rect x="302" y="40" width="268" height="360" rx="8" class="caja" style="fill:var(--card);"/>
+<path d="M316 210L556 210" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M436 330L436 90" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<circle cx="436" cy="210" r="60" style="fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:5 4;"/>
+<path d="M496 210L481 240L454.8 262.5L423.8 271.9L395.9 265.8L378.1 245.7L374.7 216.8L386.6 186.1L410.9 161.4L441.5 148.9L470.7 151.6L491.2 168.9L497.9 196.5L489.2 227.5L467.1 254.1" class="ln" style="stroke:var(--good);stroke-width:2.4;fill:none;"/>
+<circle cx="496" cy="210" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="481" cy="240" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="454.8" cy="262.5" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="423.8" cy="271.9" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="395.9" cy="265.8" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="378.1" cy="245.7" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="374.7" cy="216.8" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="386.6" cy="186.1" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="410.9" cy="161.4" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="441.5" cy="148.9" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="470.7" cy="151.6" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="491.2" cy="168.9" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="497.9" cy="196.5" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="489.2" cy="227.5" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<circle cx="467.1" cy="254.1" r="2.6" style="fill:var(--good);stroke:none;stroke-width:1.6;"/>
+<text x="436" y="62" class="t t-b" text-anchor="middle" style="fill:var(--good)">Euler semiimplícito</text>
+<text x="436" y="352" class="t t-s" text-anchor="middle">elipse cerrada: la energía oscila</text>
+<text x="436" y="372" class="t t-s t-m" text-anchor="middle">no se escapa; error acotado</text>
+<rect x="584" y="40" width="268" height="360" rx="8" class="caja" style="fill:var(--card);"/>
+<path d="M598 210L838 210" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M718 330L718 90" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<circle cx="718" cy="210" r="60" style="fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:5 4;"/>
+<path d="M778 210L770.7 238.8L750.4 260.5L722.3 269.8L693.1 264.6L670 245.9L658.7 218.5L661.8 189.1L678.7 164.7L705.2 151.4L734.9 152.5L760.4 167.6L775.5 193.1L776.6 222.7L763.3 249.2" class="ln" style="stroke:var(--accent);stroke-width:2.4;fill:none;"/>
+<circle cx="778" cy="210" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="770.7" cy="238.8" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="750.4" cy="260.5" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="722.3" cy="269.8" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="693.1" cy="264.6" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="670" cy="245.9" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="658.7" cy="218.5" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="661.8" cy="189.1" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="678.7" cy="164.7" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="705.2" cy="151.4" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="734.9" cy="152.5" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="760.4" cy="167.6" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="775.5" cy="193.1" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="776.6" cy="222.7" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<circle cx="763.3" cy="249.2" r="2.6" style="fill:var(--accent);stroke:none;stroke-width:1.6;"/>
+<text x="718" y="62" class="t t-b" text-anchor="middle" style="fill:var(--accent)">Runge-Kutta 4</text>
+<text x="718" y="352" class="t t-s" text-anchor="middle">casi la circunferencia exacta</text>
+<text x="718" y="372" class="t t-s t-m" text-anchor="middle">error por paso ∼ Δt⁵</text>
+<text x="20" y="414" class="t t-xs t-m" text-anchor="start">Línea punteada: la circunferencia exacta (energía constante). Cada punto es un paso de 0,5 s; con Δt = 0,01 s las diferencias son mucho menores pero del mismo signo.</text>
+</svg></div><figcaption><b>El plano de fase de un oscilador con tres integradores</b> (<span class="math">\Delta t</span> = 0,5 para que se note). Euler explícito sale en espiral (cada paso multiplica la energía por 1,25), el semiimplícito recorre una elipse cerrada y RK4 casi coincide con la circunferencia exacta.</figcaption></figure><div class="prose"><p><b>¿Y el paso?</b> Hay un límite de <b>estabilidad</b>: cuando <span class="math">\Delta t</span> es demasiado grande para la dinámica más rápida del sistema, hasta RK4 falla. Con <span class="math">\Delta t</span> = 0,5 s (un cuarto del periodo de 2 s), RK4 pierde 87,5 % de la energía (se <b>disipa</b> de más) y el semiimplícito, 81 %; Euler explícito oscila entre ganar y perder. Un sistema con partes muy rápidas junto a partes lentas (un resorte duro, un contacto) se llama <b>rígido</b> (<i>stiff</i>) y obliga a pasos diminutos o a métodos implícitos. Dos reglas de uso: un robot que se simula para entrenar políticas (<b>aprendizaje por refuerzo</b>, <i>reinforcement learning</i>: el robot aprende probando y recibiendo premios) elige un paso fijo y un integrador barato y estable (el semiimplícito, o un implícito); uno que se simula para comparar con un experimento elige RK4 o uno adaptativo.</p></div><div class="lab" id="05-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Integradores: el mismo péndulo con Euler y con Runge-Kutta y el paso de tiempo que lo hace explotar</h3></div><p class="hint">Tres péndulos idénticos (1 kg, 1 m) se sueltan a la vez y se integran con los tres métodos. Debajo, el plano de fase (ángulo y velocidad: la curva correcta es cerrada) y la energía dividida por la inicial (debería quedarse en 1). El deslizador elige el paso de 0,001 a 0,5 s. Con la gráfica ya completa, pulsa «Iniciar» para ver el movimiento y cómo se van separando. Con Δt = 0,01 s y 90° (valores de partida) las tres curvas casi se tocan al principio y Euler termina con +70,2 %, el semiimplícito con −0,6 % y RK4 con 0,0 %. Sube a 0,05 s: Euler +262 % (da vueltas completas), semiimplícito −2,0 % (pico de 7,2 %), RK4 sin cambio visible. A 0,2 s Euler llega a +860 %, y a 0,5 s RK4 y el semiimplícito pierden casi toda la energía (−87,5 % y −80,9 %) y el péndulo se «detiene»: el paso ya no resuelve la dinámica. Suelta desde 150°, casi en la vertical: con 0,01 s Euler ya gana 22 % y da vueltas, el semiimplícito +1,1 %.</p><style>
+[id="05-lab-2"] .r52-fig{margin:0;display:grid;gap:4px}
+[id="05-lab-2"] .r52-fig figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="05-lab-2"] .r52-fig canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+[id="05-lab-2"] .r52-par{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="05-lab-2"] .r52-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="05-lab-2"] .r52-ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+@media (max-width:700px){[id="05-lab-2"] .r52-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Paso de tiempo Δt (s) <output id="r52-dt-o">0,01</output><input id="r52-dt" type="range" min="0" max="7" step="1" value="2" aria-label="Paso de tiempo de la simulación: de un milisegundo a medio segundo, ocho valores"></label>
+  <label class="ctl">Ángulo inicial (°) <output id="r52-a-o">90</output><input id="r52-a" type="range" min="10" max="170" step="5" value="90" aria-label="Ángulo desde el que se suelta el péndulo, en grados desde la vertical"></label>
+</div>
+<div class="btns">
+  <button type="button" id="r52-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r52-reset">Reiniciar</button>
+</div>
+<div class="r52-ley" id="r52-ley"></div>
+<figure class="r52-fig"><canvas id="r52-p" width="640" height="190" role="img" aria-label="Tres péndulos idénticos, uno por integrador, soltados a la vez: Euler, Euler semiimplícito y Runge-Kutta de cuarto orden"></canvas><figcaption>Los tres péndulos, en el mismo instante</figcaption></figure>
+<div class="r52-par">
+  <figure class="r52-fig"><canvas id="r52-f" width="320" height="300" role="img" aria-label="Retrato de fase: velocidad angular contra ángulo para cada integrador"></canvas><figcaption>Retrato de fase (ángulo, velocidad): el correcto es una curva cerrada</figcaption></figure>
+  <figure class="r52-fig"><canvas id="r52-e" width="320" height="300" role="img" aria-label="Energía de cada integrador dividida por la energía inicial a lo largo de diez segundos"></canvas><figcaption>Energía ÷ energía inicial: debería ser 1 siempre</figcaption></figure>
+</div>
+<div class="readout texto" id="r52-out" aria-live="polite"><span>Cargando…</span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Compara tres integradores y comprueba que Lagrange y Newton-Euler dan los mismos pares</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno activado (<code>pip install numpy matplotlib</code>, <a href="01-que-es-un-robot.html">capítulo 1</a>).</p><ol class="steps"><li><span>Guarda este script como <code>pendulo.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""pendulo.py: el péndulo de 1 kg y 1 m con tres integradores, y la dinámica inversa del brazo de 2 eslabones</span>
+<span class="ln">calculada por Euler-Lagrange y por Newton-Euler.</span>
+<span class="ln"></span>
+<span class="ln">Uso:  python pendulo.py     imprime las cifras y guarda pendulo.png</span>
+<span class="ln">"""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">G = 9.81                    # m/s²</span>
+<span class="ln">M_, L_ = 1.0, 1.0           # masa (kg) y largo (m) del péndulo</span>
+<span class="ln">TH0 = np.pi / 2             # de dónde se suelta (rad): 90°</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def f(estado):</span>
+<span class="ln">    """Derivada del estado (theta, omega) del péndulo: theta'' = -(g/l) sin(theta)."""</span>
+<span class="ln">    th, w = estado</span>
+<span class="ln">    return np.array([w, -(G / L_) * np.sin(th)])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def euler(estado, dt):</span>
+<span class="ln">    return estado + dt * f(estado)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def semiimplicito(estado, dt):</span>
+<span class="ln">    th, w = estado</span>
+<span class="ln">    w = w + dt * f(estado)[1]            # primero la velocidad</span>
+<span class="ln">    th = th + dt * w                     # y la posición con la velocidad NUEVA</span>
+<span class="ln">    return np.array([th, w])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def rk4(estado, dt):</span>
+<span class="ln">    k1 = f(estado)</span>
+<span class="ln">    k2 = f(estado + dt / 2 * k1)</span>
+<span class="ln">    k3 = f(estado + dt / 2 * k2)</span>
+<span class="ln">    k4 = f(estado + dt * k3)</span>
+<span class="ln">    return estado + dt / 6 * (k1 + 2 * k2 + 2 * k3 + k4)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def energia(estado):</span>
+<span class="ln">    th, w = estado</span>
+<span class="ln">    return 0.5 * M_ * L_ ** 2 * w ** 2 + M_ * G * L_ * (1 - np.cos(th))      # cinética + potencial (J)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def simular(paso, dt, t_final=10.0, th0=TH0):</span>
+<span class="ln">    estado = np.array([th0, 0.0])</span>
+<span class="ln">    historia = [energia(estado)]</span>
+<span class="ln">    for _ in range(round(t_final / dt)):</span>
+<span class="ln">        estado = paso(estado, dt)</span>
+<span class="ln">        historia.append(energia(estado))</span>
+<span class="ln">    return np.array(historia)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># ---------- brazo de 2 eslabones con masas puntuales en los extremos, ángulos relativos ----------</span>
+<span class="ln">P = dict(m1=1.0, m2=1.0, l1=1.0, l2=1.0)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def lagrange_tau(q, qd, qdd, p=P):</span>
+<span class="ln">    """tau = M(q) qdd + C(q, qd) qd + g(q)  (la forma M q'' + C q' + g = tau)."""</span>
+<span class="ln">    c2, s2 = np.cos(q[1]), np.sin(q[1])</span>
+<span class="ln">    a = p["m2"] * p["l1"] * p["l2"] * c2</span>
+<span class="ln">    M = np.array([[(p["m1"] + p["m2"]) * p["l1"] ** 2 + p["m2"] * p["l2"] ** 2 + 2 * a, p["m2"] * p["l2"] ** 2 + a],</span>
+<span class="ln">                  [p["m2"] * p["l2"] ** 2 + a, p["m2"] * p["l2"] ** 2]])</span>
+<span class="ln">    h = -p["m2"] * p["l1"] * p["l2"] * s2</span>
+<span class="ln">    C = np.array([[h * qd[1], h * (qd[0] + qd[1])], [-h * qd[0], 0.0]])</span>
+<span class="ln">    g = np.array([(p["m1"] + p["m2"]) * G * p["l1"] * np.cos(q[0]) + p["m2"] * G * p["l2"] * np.cos(q[0] + q[1]),</span>
+<span class="ln">                  p["m2"] * G * p["l2"] * np.cos(q[0] + q[1])])</span>
+<span class="ln">    return M @ qdd + C @ qd + g</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def newton_euler_tau(q, qd, qdd, p=P):</span>
+<span class="ln">    """El mismo par por la recursión de Newton-Euler: aceleraciones hacia afuera, fuerzas y pares hacia adentro.</span>
+<span class="ln">    La gravedad entra como una aceleración g hacia arriba de la base."""</span>
+<span class="ln">    def giro(alfa, w, r):                # alfa x r - w² r  (movimiento plano)</span>
+<span class="ln">        return alfa * np.array([-r[1], r[0]]) - w ** 2 * r</span>
+<span class="ln"></span>
+<span class="ln">    def cruz(r, F):</span>
+<span class="ln">        return r[0] * F[1] - r[1] * F[0]</span>
+<span class="ln"></span>
+<span class="ln">    th1, th12 = q[0], q[0] + q[1]</span>
+<span class="ln">    w1, w12 = qd[0], qd[0] + qd[1]</span>
+<span class="ln">    al1, al12 = qdd[0], qdd[0] + qdd[1]</span>
+<span class="ln">    r1 = p["l1"] * np.array([np.cos(th1), np.sin(th1)])         # de la articulación 1 a la masa 1</span>
+<span class="ln">    r2 = p["l2"] * np.array([np.cos(th12), np.sin(th12)])       # de la articulación 2 a la masa 2</span>
+<span class="ln">    a0 = np.array([0.0, G])</span>
+<span class="ln">    # hacia afuera</span>
+<span class="ln">    a1 = a0 + giro(al1, w1, r1)</span>
+<span class="ln">    a2 = a1 + giro(al12, w12, r2)</span>
+<span class="ln">    # hacia adentro</span>
+<span class="ln">    F2 = p["m2"] * a2</span>
+<span class="ln">    F1 = p["m1"] * a1</span>
+<span class="ln">    tau2 = cruz(r2, F2)</span>
+<span class="ln">    tau1 = tau2 + cruz(r1, F2) + cruz(r1, F1)</span>
+<span class="ln">    return np.array([tau1, tau2])</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    print("Periodo para ángulos chicos: 2 pi sqrt(l/g) = %.3f s" % (2 * np.pi * np.sqrt(L_ / G)))</span>
+<span class="ln">    E0 = energia(np.array([TH0, 0.0]))</span>
+<span class="ln">    print("Péndulo soltado a %.0f°, energía inicial %.2f J, 10 s de simulación" % (np.degrees(TH0), E0))</span>
+<span class="ln">    for dt in (0.01, 0.1, 0.2, 0.5):</span>
+<span class="ln">        fila = []</span>
+<span class="ln">        for nombre, paso in (("Euler", euler), ("semiimplícito", semiimplicito), ("RK4", rk4)):</span>
+<span class="ln">            h = simular(paso, dt)</span>
+<span class="ln">            fila.append("%s %+.1f %%" % (nombre, 100 * (h[-1] / E0 - 1)))</span>
+<span class="ln">        print("dt = %.2f s: energía final respecto de la inicial: %s" % (dt, "; ".join(fila)))</span>
+<span class="ln"></span>
+<span class="ln">    print("Dinámica inversa del brazo de 2 eslabones (masas de 1 kg, eslabones de 1 m)")</span>
+<span class="ln">    q, qd, qdd = np.array([0.0, 0.0]), np.zeros(2), np.zeros(2)</span>
+<span class="ln">    print("  quieto y horizontal: tau =", lagrange_tau(q, qd, qdd).round(2), "N m")</span>
+<span class="ln">    rng = np.random.default_rng(42)</span>
+<span class="ln">    peor = 0.0</span>
+<span class="ln">    for _ in range(1000):</span>
+<span class="ln">        q, qd, qdd = rng.uniform(-3, 3, 2), rng.uniform(-2, 2, 2), rng.uniform(-4, 4, 2)</span>
+<span class="ln">        peor = max(peor, np.abs(lagrange_tau(q, qd, qdd) - newton_euler_tau(q, qd, qdd)).max())</span>
+<span class="ln">    print("  1000 estados al azar: la mayor diferencia entre Lagrange y Newton-Euler es %.1e N m" % peor)</span>
+<span class="ln"></span>
+<span class="ln">    import matplotlib</span>
+<span class="ln">    matplotlib.use("Agg")</span>
+<span class="ln">    import matplotlib.pyplot as plt</span>
+<span class="ln">    fig, ax = plt.subplots(figsize=(7, 4))</span>
+<span class="ln">    t = np.arange(0, 10 + 1e-9, 0.01)</span>
+<span class="ln">    for nombre, paso in (("Euler", euler), ("semiimplícito", semiimplicito), ("RK4", rk4)):</span>
+<span class="ln">        ax.plot(t, simular(paso, 0.01), label=nombre)</span>
+<span class="ln">    ax.set_xlabel("tiempo (s)")</span>
+<span class="ln">    ax.set_ylabel("energía (J)")</span>
+<span class="ln">    ax.legend()</span>
+<span class="ln">    fig.savefig("pendulo.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">    print("Listo: pendulo.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 127 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Con el entorno activado, ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python pendulo.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>pendulo.png</code>. Después cambia <code>TH0 = np.pi / 2</code> por <code>TH0 = np.radians(150)</code> y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> el periodo para ángulos chicos sale 2,006 s. Soltado a 90° (energía de 9,81 J), con Δt = 0,01 s, la energía final respecto de la inicial es <b>+70,2 % para Euler, −0,6 % para el semiimplícito y −0,0 % para RK4</b>; con Δt = 0,1 s, +473,5 %, −2,2 % y −0,1 %; con 0,2 s, +860,4 %, +3,3 % y −2,0 %. En <code>pendulo.png</code> la energía de Euler sube como una escalera, la del semiimplícito oscila alrededor del valor inicial y la de RK4 es una recta. En la dinámica inversa, el brazo de 1 kg y 1 m quieto y horizontal pide <code>[29.43  9.81]</code> N·m, y en 1.000 estados al azar la mayor diferencia entre Lagrange y Newton-Euler es del orden de 10⁻¹⁴ N·m. Con 0,5 s los tres fallan: Euler termina en −23,0 % tras un máximo enorme, el semiimplícito en −80,9 % y RK4 en −87,5 %: simulaciones que no explotan pero son falsas. Con <code>TH0 = np.radians(150)</code> (18,31 J) y Δt = 0,01 s, Euler termina con +22,3 % (el péndulo da vueltas completas), el semiimplícito con +1,1 % y RK4 con 0,0 %.</p></div></section>
+<section><h2>Simuladores físicos: contacto, fricción y la brecha con la realidad</h2><div class="prose"><p>Todo lo anterior supone un robot libre en el aire, sin choques. El robot real <b>toca cosas</b>: pisa, agarra, empuja una silla. Un <b>simulador físico</b> (<i>physics engine</i>) resuelve la dinámica del robot y además los <b>contactos</b>: detecta qué cuerpos se tocan y calcula las fuerzas para que no se atraviesen. Hay dos maneras de hacerlo:</p><ul><li><b>Penalización</b> (<i>penalty</i>): cuando dos cuerpos se penetran, se pone un resorte con amortiguador que los empuja a separarse. Es simple, pero exige resortes muy duros (y entonces un paso muy chico: el problema rígido de antes) o deja ver cuerpos hundidos.</li><li><b>Restricciones</b> (<i>constraint-based</i>): se plantea el contacto como una condición («la distancia no puede ser negativa; la fuerza no puede tirar») y se resuelve junto con la dinámica, con un problema de optimización o de complementariedad en cada paso. Es lo que hacen Bullet, ODE (<i>Open Dynamics Engine</i>), DART (<i>Dynamic Animation and Robotics Toolkit</i>) o MuJoCo, cada uno con su variante.</li></ul><p>La <b>fricción</b> es lo difícil. El modelo de Coulomb dice que la fuerza de fricción no supera <span class="math">\mu</span> veces la fuerza normal, y que en cuanto se supera el cuerpo desliza: una función con un <b>quiebre</b> (adhiere o desliza) que a los integradores les cuesta. Los simuladores la aproximan (pirámides de fricción, suavizado) y su elección cambia el comportamiento: una aspiradora que gira en el sitio sobre alfombra o sobre madera necesita fricciones muy distintas.</p><p>Entre los motores usados en robótica están <b>MuJoCo</b> (Todorov, Erez y Tassa, 2012; hoy de código abierto), <b>PyBullet</b> (basado en Bullet), <b>Gazebo</b>, que integra varios motores, <b>Drake</b> y <b>Isaac Sim</b>. Todos se usan para probar controladores sin romper hardware y para entrenar políticas de aprendizaje por refuerzo, con millones de pasos que serían imposibles en un robot real.</p><p>La <b>brecha entre la simulación y la realidad</b> (<i>sim-to-real gap</i>) es lo que separa lo simulado de lo medido: fricciones mal conocidas, holguras de los engranajes, motores con límite de corriente y dinámica eléctrica propia, latencias de comunicación, ruido de los sensores, cables que tiran. Una política que funciona perfecta en la simulación puede fallar en el robot por una diferencia de unos puntos de fricción. Dos estrategias de la práctica moderna son <b>identificar</b> los parámetros reales midiendo (masas, fricciones) y <b>aleatorizar</b> el dominio durante el entrenamiento (cambiar masas y fricciones en cada episodio, para que lo aprendido sea robusto); este último tema está en <a href="https://aaramirez.github.io/aprendizaje-por-refuerzo/12-refuerzo-en-el-mundo.html" target="_blank" rel="noopener">Aprendizaje por refuerzo</a>.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Cada controlador de un brazo comercial calcula la dinámica inversa de su propio modelo en cada ciclo de control, con algoritmos de Newton-Euler y bibliotecas de código abierto como <b>Pinocchio</b> o la dinámica de <b>Drake</b>. Los simuladores de las plataformas de entrenamiento (MuJoCo, Isaac Sim) corren miles de robots en paralelo en una tarjeta gráfica para aprender a caminar o agarrar. En ROS 2 (<i>Robot Operating System</i>), el simulador Gazebo recibe la descripción del robot (masas, inercias, fricciones) en un archivo URDF (<i>Unified Robot Description Format</i>, formato unificado de descripción de robots: un texto con sus eslabones, articulaciones y masas) o SDF (<i>Simulation Description Format</i>, formato de descripción para simulación, que además describe el mundo) y aplica la dinámica directa a cada paso; el <a href="12-ros-y-robots-reales.html">capítulo 12</a> muestra cómo se conecta. Y los <b>gemelos digitales</b> (<i>digital twins</i>, réplicas virtuales de una máquina o planta que se mantienen al día con sus datos) de una planta industrial son, al fondo, esta misma ecuación escrita para cientos de piezas.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>La <b>dinámica</b> relaciona los pares de los motores con el movimiento. Para un robot articulado toma siempre la forma <span class="math">M(q)\ddot q + C(q,\dot q)\dot q + g(q) = \tau</span>: inercia que depende de la postura, fuerzas que aparecen al girar y gravedad. Se obtiene con <b>Euler-Lagrange</b> (energía cinética menos potencial, derivada según la receta) o con <b>Newton-Euler recursivo</b> (dos barridas, <span class="math">O(n)</span>), y las dos dan los mismos pares. De ella salen la <b>dinámica directa</b> (de pares a movimiento: se integra para simular) y la <b>inversa</b> (de movimiento a pares: se evalúa para controlar). Simular exige <b>integrar</b>: Euler explícito gana energía siempre, el semiimplícito la conserva en promedio y Runge-Kutta 4 es mucho más exacto por paso, y todos fallan si el paso es demasiado grande para la dinámica más rápida. Un simulador agrega contacto y fricción, y la brecha con la realidad nunca desaparece. Para controlar fuerzas hay que modelar la dinámica, y para simularla hay que integrar con cuidado.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuánto vale el periodo de un péndulo de 0,5 m para ángulos chicos?</summary><p><span class="math">T = 2\pi\sqrt{0{,}5/9{,}81} = 1{,}418</span> s (más corto que los 2,006 s del péndulo de 1 m: el periodo crece con la raíz del largo y no depende de la masa).</p></details><details><summary>¿Por qué la ecuación <span class="math">m l^2\ddot\theta + m g l\sin\theta = \tau</span> no cambia si el péndulo es de 1 kg o de 5 kg, cuando se mira el movimiento libre?</summary><p>Porque en el movimiento libre (<span class="math">\tau = 0</span>) la masa aparece en los dos términos y se cancela: <span class="math">\ddot\theta = -(g/l)\sin\theta</span>. Con motor sí importa: el par necesario para sostenerlo crece con <span class="math">m</span>.</p></details><details><summary>Con dos masas de 1 kg y eslabones de 1 m, ¿qué par debe hacer el hombro para sostener el brazo quieto y horizontal?</summary><p><span class="math">\tau_1 = (m_1 + m_2)\,g\,l_1 + m_2\,g\,l_2 = 3 \cdot 9{,}81 = 29{,}43</span> N·m. El codo solo sostiene la segunda masa: 9,81 N·m.</p></details><details><summary>¿Por qué Euler explícito «inventa» energía en un oscilador y el semiimplícito no?</summary><p>Cada paso del explícito multiplica la amplitud por <span class="math">\sqrt{1 + \omega_0^2\Delta t^2} &gt; 1</span>. El semiimplícito usa la velocidad nueva para la posición, lo que hace que el paso conserve el área en el plano de fase (es simpléctico): la energía oscila en vez de crecer.</p></details><details><summary>Una simulación de un brazo da resultados distintos al reducir el paso de 0,01 a 0,001 s. ¿Qué indica?</summary><p>Que con 0,01 s el integrador no resolvía bien la dinámica (error de integración o un sistema rígido). Si los resultados no cambian al seguir reduciendo el paso, ya se resolvió; si cambian, la simulación todavía depende del paso.</p></details><details><summary>¿Para qué se usa la dinámica inversa en un controlador?</summary><p>Para calcular de antemano el par que cancela la inercia, la gravedad y el acople entre articulaciones (control por par calculado), de modo que el lazo de control solo corrige el error que queda.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>El integrador semiimplícito no conserva la energía exacta, sino una «energía sombra» ligeramente distinta. ¿Qué es esa energía sombra y por qué explica que el error oscile en vez de crecer?<small>Pista: busca «shadow Hamiltonian backward error analysis».</small></li><li>¿Qué es la matriz de inercia de un cuerpo rígido y cómo se calcula el momento de inercia de una barra, un disco o una esfera?</li><li>¿Qué es el algoritmo del cuerpo articulado (<i>articulated body algorithm</i>) de Featherstone y por qué calcula la dinámica directa en tiempo lineal?<small>Pista: busca «Featherstone articulated body algorithm».</small></li><li>¿Qué es un método implícito de integración (como Euler implícito) y por qué estabiliza los sistemas rígidos?</li><li>¿Cómo modelan los simuladores el contacto con complementariedad lineal (LCP, <i>linear complementarity problem</i>) y por qué la fricción de Coulomb lo hace difícil?</li><li>¿Cómo se identifican los parámetros de un robot real (masas, fricciones, inercias) a partir de datos medidos, y qué movimientos hay que hacerle ejecutar para que la identificación sea buena?<small>Pista: busca «robot dynamics parameter identification excitation trajectories».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="http://hades.mech.northwestern.edu/index.php/Modern_Robotics" target="_blank" rel="noopener">Lynch y Park, <i>Modern Robotics</i>, cap. 8 «Dynamics of Open Chains» <small>Lagrange y Newton-Euler con la notación de cuerpos rígidos, en inglés</small></a><a class="vid" href="https://link.springer.com/book/10.1007/978-1-84628-642-1" target="_blank" rel="noopener">Siciliano, Sciavicco, Villani y Oriolo, <i>Robotics: Modelling, Planning and Control</i> <small>la dinámica de manipuladores paso a paso, en inglés</small></a><a class="vid" href="https://link.springer.com/book/10.1007/978-0-387-74315-8" target="_blank" rel="noopener">Featherstone, <i>Rigid Body Dynamics Algorithms</i> <small>los algoritmos de Newton-Euler y del cuerpo articulado, en inglés</small></a><a class="vid" href="https://mujoco.readthedocs.io/" target="_blank" rel="noopener">Documentación de MuJoCo <small>un simulador de contacto usado en robótica y aprendizaje, con explicaciones de sus modelos, en inglés</small></a><a class="vid" href="https://pybullet.org/" target="_blank" rel="noopener">Documentación de PyBullet <small>otro simulador físico de uso libre, en inglés</small></a><a class="vid" href="https://mujoco.org/" target="_blank" rel="noopener">MuJoCo, sitio oficial <small>el motor de Todorov, Erez y Tassa (2012) y su historia, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="05-lab-1"]');
+  function $(id){return raiz.querySelector('#r51-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /*CORE*/
+  /* ====== Dinámica del brazo de 2 eslabones con masas puntuales en los extremos (ángulos relativos, desde +x) ====== */
+  var G=9.81,DT=0.01;
+  function azar(semilla){var a=semilla>>>0;return function(){a=(a+0x6D2B79F5)>>>0;var t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};}
+  function acel(q1,q2,w1,w2,P){
+    var c2=Math.cos(q2),s2=Math.sin(q2),a=P.m2*P.l1*P.l2*c2,h=-P.m2*P.l1*P.l2*s2;
+    var M11=(P.m1+P.m2)*P.l1*P.l1+P.m2*P.l2*P.l2+2*a,M12=P.m2*P.l2*P.l2+a,M22=P.m2*P.l2*P.l2;
+    var c1=Math.cos(q1),c12=Math.cos(q1+q2);
+    var r1=-(h*w2*w1+h*(w1+w2)*w2)-((P.m1+P.m2)*G*P.l1*c1+P.m2*G*P.l2*c12);
+    var r2=-(-h*w1*w1)-(P.m2*G*P.l2*c12);
+    var det=M11*M22-M12*M12;
+    return [(M22*r1-M12*r2)/det,(-M12*r1+M11*r2)/det];
+  }
+  function rk4(s,dt,P){
+    function f(v){var a=acel(v[0],v[1],v[2],v[3],P);return [v[2],v[3],a[0],a[1]];}
+    function suma(v,k,h){return [v[0]+h*k[0],v[1]+h*k[1],v[2]+h*k[2],v[3]+h*k[3]];}
+    var k1=f(s),k2=f(suma(s,k1,dt/2)),k3=f(suma(s,k2,dt/2)),k4=f(suma(s,k3,dt));
+    return [0,1,2,3].map(function(i){return s[i]+dt/6*(k1[i]+2*k2[i]+2*k3[i]+k4[i]);});
+  }
+  function energia(s,P){
+    var c2=Math.cos(s[1]),a=P.m2*P.l1*P.l2*c2,M11=(P.m1+P.m2)*P.l1*P.l1+P.m2*P.l2*P.l2+2*a,M12=P.m2*P.l2*P.l2+a,M22=P.m2*P.l2*P.l2;
+    var T=0.5*(M11*s[2]*s[2]+2*M12*s[2]*s[3]+M22*s[3]*s[3]);
+    var V=(P.m1+P.m2)*G*P.l1*Math.sin(s[0])+P.m2*G*P.l2*Math.sin(s[0]+s[1]);
+    return T+V;
+  }
+  /*FIN CORE*/
+
+  var cv=$('c'),cx=cv.getContext('2d'),gv=$('g'),gx=gv.getContext('2d');
+  var A,B,P,t,E0,corriendo=false,ultimo=0,acum=0,traza=[],sep=[],tSep=null,semilla=42,rnd=azar(42);
+  function leer(){return {m1:+$('m1').value,m2:+$('m2').value,l1:+$('l1').value,l2:+$('l2').value};}
+  function color(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#2a4fd6';}
+  function reiniciar(){
+    P=leer();var D=Math.PI/180;
+    A=[+$('a1').value*D,+$('a2').value*D,0,0];B=[A[0]+0.001,A[1],0,0];
+    t=0;E0=energia(A,P);traza=[];sep=[[0,0.001]];tSep=null;acum=0;
+    corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');
+    dibujar();
+  }
+  function puntos(s){
+    var x1=P.l1*Math.cos(s[0]),y1=P.l1*Math.sin(s[0]),x2=x1+P.l2*Math.cos(s[0]+s[1]),y2=y1+P.l2*Math.sin(s[0]+s[1]);
+    return [[0,0],[x1,y1],[x2,y2]];
+  }
+  function dibujar(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),acc=color('--accent'),warm=color('--warm'),card=color('--card');
+    var ESC=190/(P.l1+P.l2),OX=280,OY=230;
+    function px(p){return [OX+p[0]*ESC,OY-p[1]*ESC];}
+    cx.fillStyle=card;cx.fillRect(0,0,cv.width,cv.height);
+    cx.strokeStyle=line;cx.lineWidth=1;cx.beginPath();cx.moveTo(0,OY);cx.lineTo(cv.width,OY);cx.moveTo(OX,0);cx.lineTo(OX,cv.height);cx.stroke();
+    if(traza.length>1){cx.strokeStyle=acc;cx.globalAlpha=0.5;cx.lineWidth=1.2;cx.beginPath();for(var i=0;i<traza.length;i++){var u=px(traza[i]);if(i)cx.lineTo(u[0],u[1]);else cx.moveTo(u[0],u[1]);}cx.stroke();cx.globalAlpha=1;}
+    function pendulo(s,col,ancho){
+      var p=puntos(s).map(px);
+      cx.strokeStyle=col;cx.lineWidth=ancho;cx.lineCap='round';cx.beginPath();cx.moveTo(p[0][0],p[0][1]);cx.lineTo(p[1][0],p[1][1]);cx.lineTo(p[2][0],p[2][1]);cx.stroke();
+      cx.fillStyle=col;
+      cx.beginPath();cx.arc(p[1][0],p[1][1],5+4*Math.sqrt(P.m1),0,2*Math.PI);cx.fill();
+      cx.beginPath();cx.arc(p[2][0],p[2][1],5+4*Math.sqrt(P.m2),0,2*Math.PI);cx.fill();
+    }
+    pendulo(B,warm,2);pendulo(A,acc,3);
+    cx.fillStyle=ink;cx.beginPath();cx.arc(OX,OY,5,0,2*Math.PI);cx.fill();
+    // gráfica de la distancia
+    gx.fillStyle=card;gx.fillRect(0,0,gv.width,gv.height);
+    var W=gv.width,H=gv.height,m=36,top=12,tmax=Math.max(30,t);
+    function gY(v){return H-m-((Math.log10(Math.max(v,1e-4))+4)/(4.7))*(H-m-top);}
+    gx.strokeStyle=line;gx.lineWidth=1;gx.beginPath();gx.moveTo(m,top);gx.lineTo(m,H-m);gx.lineTo(W-6,H-m);gx.stroke();
+    gx.fillStyle=muted;gx.font='10px sans-serif';
+    [1e-3,1e-2,1e-1,1,3.14].forEach(function(v){gx.fillText(v===3.14?'π':nf(v,v<0.01?3:v<1?2:0),2,gY(v)+3);gx.strokeStyle=line;gx.beginPath();gx.moveTo(m,gY(v));gx.lineTo(W-6,gY(v));gx.stroke();});
+    gx.fillText('tiempo (s)',W-60,H-m+22);gx.fillText('0',m,H-m+13);gx.fillText(nf(tmax,0),W-24,H-m+13);
+    if(sep.length>1){gx.strokeStyle=warm;gx.lineWidth=2;gx.beginPath();for(var j=0;j<sep.length;j++){var X=m+(sep[j][0]/tmax)*(W-m-8),Y=gY(sep[j][1]);if(j)gx.lineTo(X,Y);else gx.moveTo(X,Y);}gx.stroke();}
+    lectura();
+  }
+  function lectura(){
+    var dE=(energia(A,P)-E0)/Math.abs(E0||1),d=sep[sep.length-1][1];
+    var T='t = '+nf(t,1)+' s. Energía total '+nf(energia(A,P),3)+' J (cambio respecto de la inicial: '+nf(dE*100,4)+' %). Distancia entre los gemelos: '+nf(d,4)+' rad. ';
+    if(tSep!==null)T+='<b class="warn">Pasaron de 1 rad de diferencia a los '+nf(tSep,1)+' s: una milésima de radián al inicio dejó de importar.</b>';
+    else if(t>0)T+='Todavía se parecen.';
+    $('out').innerHTML='<span>'+T+'</span>';
+  }
+  function bucle(ahora){
+    if(!corriendo)return;
+    if(!ultimo)ultimo=ahora;
+    acum+=Math.min(0.1,(ahora-ultimo)/1000);ultimo=ahora;
+    while(acum>=DT){
+      A=rk4(A,DT,P);B=rk4(B,DT,P);t+=DT;acum-=DT;
+      var Pa=puntos(A);
+      if(Math.round(t/DT)%2===0){traza.push(Pa[2]);if(traza.length>900)traza.shift();
+        var d=Math.hypot(A[0]-B[0],A[1]-B[1]);sep.push([t,d]);if(tSep===null&&d>1)tSep=t;}
+    }
+    dibujar();requestAnimationFrame(bucle);
+  }
+  function parar(){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');}
+  $('play').addEventListener('click',function(){
+    if(corriendo){parar();return;}
+    corriendo=true;ultimo=0;$('play').textContent='Pausa';$('play').setAttribute('aria-pressed','true');requestAnimationFrame(bucle);
+  });
+  $('reset').addEventListener('click',reiniciar);
+  $('seed').addEventListener('click',function(){
+    $('a1').value=Math.round((rnd()*360-180)/5)*5;$('a2').value=Math.round((rnd()*360-180)/5)*5;semilla++;
+    ['a1','a2'].forEach(function(i){$(i+'-o').textContent=$(i).value;});reiniciar();
+  });
+  ['m1','m2','l1','l2','a1','a2'].forEach(function(id){$(id).addEventListener('input',function(){
+    $(id+'-o').textContent=id[0]==='a'?$(id).value:nf(+$(id).value,1);reiniciar();});});
+  reiniciar();
+  if(window.MutationObserver)new MutationObserver(dibujar).observe(document.documentElement,{attributes:true});
+  if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="05-lab-2"]');
+  function $(id){return raiz.querySelector('#r52-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /*CORE*/
+  /* ====== Péndulo de 1 kg y 1 m: th'' = -(g/l) sen th, con tres integradores ====== */
+  var G=9.81,LL=1,TF=10,DTS=[0.001,0.005,0.01,0.02,0.05,0.1,0.2,0.5];
+  function f(th,w){return [w,-(G/LL)*Math.sin(th)];}
+  function paso(met,th,w,dt){
+    if(met===0){var d=f(th,w);return [th+dt*d[0],w+dt*d[1]];}                 // Euler explícito
+    if(met===1){var w2=w+dt*f(th,w)[1];return [th+dt*w2,w2];}                  // Euler semiimplícito: la posición usa la velocidad nueva
+    var k1=f(th,w),k2=f(th+dt/2*k1[0],w+dt/2*k1[1]),k3=f(th+dt/2*k2[0],w+dt/2*k2[1]),k4=f(th+dt*k3[0],w+dt*k3[1]); // Runge-Kutta 4
+    return [th+dt/6*(k1[0]+2*k2[0]+2*k3[0]+k4[0]),w+dt/6*(k1[1]+2*k2[1]+2*k3[1]+k4[1])];
+  }
+  function energia(th,w){return 0.5*LL*LL*w*w+G*LL*(1-Math.cos(th));}
+  function simular(met,dt,th0){
+    var n=Math.round(TF/dt),th=th0,w=0,T=[th],W=[w],E=[energia(th,w)];
+    for(var k=0;k<n;k++){var s=paso(met,th,w,dt);th=s[0];w=s[1];if(!isFinite(th)||Math.abs(th)>1e6){th=1e6;w=1e6;}T.push(th);W.push(w);E.push(energia(th,w));}
+    return {th:T,w:W,E:E,dt:dt};
+  }
+  /*FIN CORE*/
+
+  var NOMBRES=['Euler explícito','Euler semiimplícito','Runge-Kutta 4'],cv=$('p'),cx=cv.getContext('2d'),cf=$('f'),fx=cf.getContext('2d'),ce=$('e'),ex=ce.getContext('2d');
+  var res,t=0,corriendo=false,ultimo=0;
+  function color(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#2a4fd6';}
+  function colores(){return [color('--warm'),color('--good'),color('--accent')];}
+  function recalcular(){
+    var dt=DTS[+$('dt').value],a=+$('a').value*Math.PI/180;
+    $('dt-o').textContent=nf(dt,3).replace(/0+$/,'').replace(/,$/,'');
+    $('a-o').textContent=$('a').value;
+    res=[0,1,2].map(function(m){return simular(m,dt,a);});
+    t=0;
+  }
+  function en(r,tt){var i=Math.min(r.th.length-1,Math.round(tt/r.dt));return i;}
+  function dibujar(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),card=color('--card'),C=colores();
+    $('ley').innerHTML=NOMBRES.map(function(n,i){return '<span><i style="background:'+C[i]+'"></i>'+n+'</span>';}).join('');
+    // péndulos
+    cx.fillStyle=card;cx.fillRect(0,0,cv.width,cv.height);
+    for(var m=0;m<3;m++){
+      var ox=107+m*213,oy=14,r=res[m],i=en(r,t),th=r.th[i],len=125,ang=Math.abs(th)>1e5?0:th;
+      var x=ox+len*Math.sin(ang),y=oy+len*Math.cos(ang);
+      cx.strokeStyle=line;cx.lineWidth=1;cx.beginPath();cx.moveTo(ox-60,oy);cx.lineTo(ox+60,oy);cx.stroke();
+      cx.strokeStyle=C[m];cx.lineWidth=3;cx.beginPath();cx.moveTo(ox,oy);cx.lineTo(x,y);cx.stroke();
+      cx.fillStyle=C[m];cx.beginPath();cx.arc(x,y,9,0,2*Math.PI);cx.fill();
+      cx.fillStyle=muted;cx.font='11px sans-serif';cx.textAlign='center';cx.fillText(NOMBRES[m],ox,oy+len+30);cx.textAlign='start';
+    }
+    // retrato de fase
+    var W=cf.width,H=cf.height;
+    fx.fillStyle=card;fx.fillRect(0,0,W,H);
+    function fX(v){return W/2+v/4.5*(W/2-10);}function fY(v){return H/2-v/9*(H/2-10);}
+    fx.strokeStyle=line;fx.lineWidth=1;fx.beginPath();fx.moveTo(0,H/2);fx.lineTo(W,H/2);fx.moveTo(W/2,0);fx.lineTo(W/2,H);fx.stroke();
+    fx.fillStyle=muted;fx.font='10px sans-serif';fx.fillText('ángulo (rad)',W-62,H/2-4);fx.fillText('velocidad',W/2+4,10);
+    for(var m2=0;m2<3;m2++){
+      var r2=res[m2],iMax=en(r2,t);fx.strokeStyle=C[m2];fx.lineWidth=1.6;fx.beginPath();
+      var paso_=Math.max(1,Math.floor(iMax/1500));
+      for(var k=0;k<=iMax;k+=paso_){var X=fX(Math.max(-4.5,Math.min(4.5,r2.th[k]))),Y=fY(Math.max(-9,Math.min(9,r2.w[k])));if(k)fx.lineTo(X,Y);else fx.moveTo(X,Y);}
+      fx.stroke();
+    }
+    // energía
+    var W2=ce.width,H2=ce.height,mg=34,top=12,ymax=3;
+    ex.fillStyle=card;ex.fillRect(0,0,W2,H2);
+    function eX(v){return mg+(v/TF)*(W2-mg-8);}function eY(v){return H2-mg-(Math.min(v,ymax)/ymax)*(H2-mg-top);}
+    ex.strokeStyle=line;ex.lineWidth=1;ex.beginPath();ex.moveTo(mg,top);ex.lineTo(mg,H2-mg);ex.lineTo(W2-6,H2-mg);ex.stroke();
+    ex.fillStyle=muted;ex.font='10px sans-serif';
+    [0,1,2,3].forEach(function(v){ex.fillText(v+(v===3?'+':''),8,eY(v)+3);ex.strokeStyle=line;ex.beginPath();ex.moveTo(mg,eY(v));ex.lineTo(W2-6,eY(v));ex.stroke();});
+    ex.fillText('tiempo (s)',W2-60,H2-mg+22);ex.fillText('0',mg,H2-mg+13);ex.fillText('10',W2-20,H2-mg+13);
+    for(var m3=0;m3<3;m3++){
+      var r3=res[m3],iM=en(r3,t),E0=r3.E[0];ex.strokeStyle=C[m3];ex.lineWidth=2;ex.beginPath();
+      var p3=Math.max(1,Math.floor(iM/1500));
+      for(var k3=0;k3<=iM;k3+=p3){var X3=eX(k3*r3.dt),Y3=eY(r3.E[k3]/E0);if(k3)ex.lineTo(X3,Y3);else ex.moveTo(X3,Y3);}
+      ex.stroke();
+    }
+    lectura();
+  }
+  function lectura(){
+    var dt=DTS[+$('dt').value],tx='Δt = '+nf(dt,3)+' s, '+Math.round(TF/dt)+' pasos en 10 s. ',a=+$('a').value;
+    tx+=res.map(function(r,m){
+      var E0=r.E[0],Ef=r.E[r.E.length-1]/E0-1,mx=0,vuelta=false;
+      for(var i=0;i<r.E.length;i++){mx=Math.max(mx,Math.abs(r.E[i]/E0-1));if(Math.abs(r.th[i])>Math.PI)vuelta=true;}
+      var s=NOMBRES[m]+': energía final '+(Ef>=0?'+':'')+nf(Ef*100,1)+' % (la peor desviación, '+nf(mx*100,1)+' %)';
+      if(vuelta&&a<170)s+=', <b class="warn">el péndulo da vueltas completas aunque se soltó a '+a+'°</b>';
+      return s;
+    }).join('; ')+'. Tiempo ' +nf(t,1)+' s.';
+    $('out').innerHTML='<span>'+tx+'</span>';
+  }
+  function bucle(ahora){
+    if(!corriendo)return;
+    if(!ultimo)ultimo=ahora;
+    t+=Math.min(0.1,(ahora-ultimo)/1000);ultimo=ahora;
+    if(t>=TF){t=TF;dibujar();parar();return;}
+    dibujar();requestAnimationFrame(bucle);
+  }
+  function parar(){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');}
+  $('play').addEventListener('click',function(){
+    if(corriendo){parar();return;}
+    if(t>=TF)t=0;
+    corriendo=true;ultimo=0;$('play').textContent='Pausa';$('play').setAttribute('aria-pressed','true');requestAnimationFrame(bucle);
+  });
+  $('reset').addEventListener('click',function(){parar();t=0;dibujar();});
+  ['dt','a'].forEach(function(id){$(id).addEventListener('input',function(){var c=corriendo;recalcular();if(!c)t=TF;dibujar();});});
+  recalcular();t=TF;dibujar();
+  if(window.MutationObserver)new MutationObserver(dibujar).observe(document.documentElement,{attributes:true});
+  if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+})();
+</script>
+</body>
+</html>

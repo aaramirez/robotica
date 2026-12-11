@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sensores y actuadores · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="sensores-y-actuadores">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 06 DE 12</span><h1>Sensores y actuadores</h1><p class="lede">Hasta aquí el robot sabía su posición porque se la dábamos, y obedecía sin esfuerzo. En la realidad, todo lo que sabe llega por sensores que se equivocan un poco, y todo lo que hace pasa por motores que tienen sus propias leyes. Este capítulo recorre qué mide cada sensor de la aspiradora (los codificadores de las ruedas, el giróscopo y el acelerómetro, el lidar), cómo se **modela** su error con ruido, sesgo, deriva y valores atípicos, y lo hace con detalle para el lidar con el modelo de haz de cuatro mezclas. Sigue con los motores de corriente continua, los servomotores y los motores paso a paso, y termina fusionando dos sensores imperfectos con el filtro complementario, la primera forma de estimar bien con datos malos que prepara los filtros de Kalman y de partículas.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>Este capítulo le da a la aspiradora sus <b>sentidos y sus músculos</b>: lo que antes eran el punto y la orden «avanza 0,2 m/s» ahora son un lidar que mide con 2 cm de ruido, un codificador que cuenta 360 pulsos por vuelta y un motor que tarda en responder. Es el puente entre la geometría de la primera parte y el control del <a href="07-control.html">capítulo 7</a>: el control corrige con lo que el sensor dice, y la estimación de los capítulos <a href="08-filtro-de-kalman.html">8</a>, <a href="09-filtro-de-particulas.html">9</a> y <a href="10-mapeo-y-slam.html">10</a> reconstruye el estado a partir de él. El lidar de aquí es el mismo que usarán el filtro de partículas y el mapa de ocupación.</p></div></section>
+<section><h2>Sensores propioceptivos: codificadores, IMU y giróscopos</h2><div class="analogia"><b>Imagínalo así</b><p>Con los ojos cerrados puedes tocarte la nariz: sabes dónde está tu mano porque tus articulaciones te lo dicen, no porque la veas. Eso es <b>propiocepción</b>. Tu oído interno, además, te dice si estás inclinado o si giras. Un robot tiene lo mismo: sensores que miden <b>su propio estado</b> (cuánto giró una rueda, a qué ritmo gira el cuerpo, hacia dónde cae la gravedad) sin mirar el mundo. Los <b>exteroceptivos</b>, que miran el mundo, son los de la sección siguiente.</p></div><div class="prose"><p>Los sensores <b>propioceptivos</b> (<i>proprioceptive sensors</i>) miden el estado interno del robot y se llaman así por la propiocepción de los animales. Tres de ellos tiene la aspiradora:</p><p><b>Codificador de rueda</b> (<i>wheel encoder</i>). Un disco con ranuras que gira con la rueda y un sensor óptico que cuenta las ranuras que pasan. La aspiradora usa <b>360 pulsos por vuelta</b>; con una rueda de 3,5 cm de radio, cada pulso es <span class="math">2\pi \cdot 0{,}035 / 360 = 0{,}000611</span> m de avance, 0,61 mm. A <span class="math">v_{max}</span> = 0,30 m/s la rueda gira a 8,57 rad/s (82 vueltas por minuto) y entrega unos <b>491 pulsos por segundo</b>, es decir, unos 24 o 25 pulsos en cada ciclo de control de 0,05 s. Dos canales desfasados un cuarto de periodo (<b>cuadratura</b>, <i>quadrature</i>) permiten saber el <b>sentido</b> del giro y, contando los cuatro flancos, subir la resolución cuatro veces. De los codificadores sale la odometría del <a href="03-cinematica-directa.html">capítulo 3</a>, con su error acumulado.</p><p><b>Giróscopo</b> (<i>gyroscope</i>). Mide la <b>velocidad angular</b> <span class="math">\omega</span> (en °/s o rad/s) del cuerpo. Los de los teléfonos y las aspiradoras son <b>MEMS</b> (<i>microelectromechanical systems</i>, sistemas microelectromecánicos): una masa diminuta que vibra y que, al girar el chip, se desvía por la fuerza de Coriolis. Para obtener el <b>ángulo</b> hay que integrar: <span class="math">\theta_k = \theta_{k-1} + \omega_k\,\Delta t</span>. Su defecto es el <b>sesgo</b> (<i>bias</i>): una pequeña lectura distinta de cero aun estando quieto. Con un sesgo de ejemplo de 0,5 °/s, la integral acumula 30° en un minuto, sin que el robot se haya movido.</p><p><b>Acelerómetro</b> (<i>accelerometer</i>). Mide la <b>fuerza específica</b>: la aceleración del cuerpo menos la gravedad. Con el robot quieto, solo siente la gravedad, y por eso sirve de <b>inclinómetro</b>: el ángulo de inclinación sale de en qué ejes cae el vector <span class="math">g</span>, por ejemplo <span class="math">\theta = \operatorname{atan2}(a_x, a_z)</span>. No deriva (no integra nada), pero es ruidoso y no distingue una aceleración del robot de la gravedad: si la aspiradora choca o vibra, el ángulo que calcula salta.</p><p>Una <b>IMU</b> (<i>inertial measurement unit</i>, unidad de medición inercial) agrupa un giróscopo y un acelerómetro en tres ejes, a veces con un magnetómetro (la brújula que corrige el rumbo); la del curso entrega datos a 100 Hz. Observa que el giróscopo y el acelerómetro <b>se complementan</b>: uno es preciso a corto plazo pero deriva, el otro es ruidoso pero no deriva. La última sección usa esa idea.</p></div></section>
+<section><h2>Sensores exteroceptivos: sonar, infrarrojo, lidar y cámaras</h2><div class="prose"><p>Los sensores <b>exteroceptivos</b> (<i>exteroceptive sensors</i>) miden el mundo. Los más comunes para medir distancias, de menor a mayor calidad:</p><ul><li><b>Parachoques</b> (<i>bumper</i>): un interruptor que se cierra al chocar. Es el sensor de último recurso, y el que usa la aspiradora reactiva del <a href="01-que-es-un-robot.html">capítulo 1</a>. Solo informa cuando el choque ya ocurrió.</li><li><b>Sonar</b> (<i>sonar</i>, ultrasonido): emite un pulso sonoro y mide cuánto tarda el eco. Con la velocidad del sonido (unos 343 m/s a 20 °C), <span class="math">d = c\,t/2</span>: un eco a 2 m tarda 11,7 ms, y a 6 m, 35 ms. Los módulos baratos alcanzan unos 4 m. Su problema es el <b>cono</b> ancho (el pulso se abre unos 15° o más, y no se sabe en qué dirección del cono está el obstáculo) y que las superficies lisas inclinadas rebotan el sonido lejos del sensor (reflexión especular) y no devuelven eco.</li><li><b>Infrarrojo</b> (<i>infrared</i>, IR): una luz emitida y un sensor que mide dónde cae su reflejo (por <b>triangulación</b>). Los módulos típicos van de 10 a 80 cm (el rango del Sharp GP2Y0A21YK0F, uno de los más usados; otros modelos miden más cerca o más lejos). Dependen del color y del brillo de la superficie, y del sol.</li><li><b>Lidar</b> (<i>light detection and ranging</i>): un láser con un espejo que gira, o un emisor que gira entero, y mide la distancia en cada dirección. Hay tres técnicas: <b>tiempo de vuelo</b> (<i>time of flight</i>: cuánto tarda el pulso en volver), <b>desfase</b> de una onda modulada y <b>triangulación</b> (la de los lidares 2D baratos). Con el lidar 2D de la aspiradora se obtiene un <b>barrido</b> (<i>scan</i>) de <b>360 rayos</b>, uno por grado, <b>5 barridos por segundo</b>, con alcance de <b>0,12 a 6,0 m</b> y un ruido de <b>σ = 2 cm</b>. Falla con el vidrio, que el láser atraviesa, y con los espejos, que lo desvían.</li><li><b>Cámara</b> (<i>camera</i>): la más rica y la más cara de interpretar. Es el tema de <a href="https://aaramirez.github.io/vision-por-computador/04-geometria-de-camaras.html" target="_blank" rel="noopener">Visión por computador</a>; en este curso se trata como un sensor más. Los sensores de profundidad y las cámaras estéreo entregan una distancia por píxel.</li></ul></div><figure class="fig fig-esquema" id="06-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Los sensores de la aspiradora organizados en propioceptivos, que miden al propio robot, y exteroceptivos, que miden el mundo. Propioceptivos: codificadores de rueda con 360 pulsos por vuelta, giróscopo y acelerómetro de la unidad inercial, y la corriente del motor. Exteroceptivos: el parachoques, el sonar, el infrarrojo, el lidar de 360 rayos y la cámara. Cada uno con lo que mide y su defecto principal." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f06d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f06d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f06d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f06d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">SENSORES: LOS QUE MIDEN AL ROBOT Y LOS QUE MIDEN EL MUNDO</text>
+<rect x="20" y="44" width="410" height="380" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2;"/>
+<text x="34" y="68" class="t t-s t-b" text-anchor="start" style="fill:var(--accent)">Propioceptivos: miden el estado del propio robot</text>
+<rect x="450" y="44" width="390" height="380" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<text x="464" y="68" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">Exteroceptivos: miden el entorno</text>
+<rect x="34" y="86" width="382" height="74" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="46" y="108" class="t t-s t-b" text-anchor="start">Codificador de rueda</text>
+<text x="46" y="126" class="t t-s" text-anchor="start">giro de la rueda: 360 pulsos por vuelta,</text>
+<text x="46" y="142" class="t t-s t-m" text-anchor="start">0,000611 m por pulso; se acumula el error (odometría)</text>
+<rect x="34" y="170" width="382" height="74" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="46" y="192" class="t t-s t-b" text-anchor="start">Giróscopo</text>
+<text x="46" y="210" class="t t-s" text-anchor="start">velocidad angular (°/s)</text>
+<text x="46" y="226" class="t t-s t-m" text-anchor="start">sesgo (0,5 °/s de ejemplo) que se integra en una deriva</text>
+<rect x="34" y="254" width="382" height="74" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="46" y="276" class="t t-s t-b" text-anchor="start">Acelerómetro</text>
+<text x="46" y="294" class="t t-s" text-anchor="start">aceleración, y con ella la inclinación</text>
+<text x="46" y="310" class="t t-s t-m" text-anchor="start">(el vector de gravedad); vibra mucho, pero no deriva</text>
+<rect x="34" y="338" width="382" height="74" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="46" y="360" class="t t-s t-b" text-anchor="start">Corriente del motor</text>
+<text x="46" y="378" class="t t-s" text-anchor="start">esfuerzo de cada rueda: sirve para</text>
+<text x="46" y="394" class="t t-s t-m" text-anchor="start">detectar que se atascó o que sube un umbral</text>
+<rect x="464" y="86" width="362" height="60" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="476" y="106" class="t t-s t-b" text-anchor="start">Parachoques</text>
+<text x="476" y="122" class="t t-s" text-anchor="start">contacto: sí o no</text>
+<text x="476" y="137" class="t t-s t-m" text-anchor="start">solo avisa cuando ya chocó</text>
+<rect x="464" y="152" width="362" height="60" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="476" y="172" class="t t-s t-b" text-anchor="start">Sonar</text>
+<text x="476" y="188" class="t t-s" text-anchor="start">tiempo de vuelo del sonido (343 m/s)</text>
+<text x="476" y="203" class="t t-s t-m" text-anchor="start">cono ancho, rebotes: poca precisión angular</text>
+<rect x="464" y="218" width="362" height="60" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="476" y="238" class="t t-s t-b" text-anchor="start">Infrarrojo</text>
+<text x="476" y="254" class="t t-s" text-anchor="start">distancia corta por luz reflejada</text>
+<text x="476" y="269" class="t t-s t-m" text-anchor="start">depende del color y de la luz del sol</text>
+<rect x="464" y="284" width="362" height="60" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="476" y="304" class="t t-s t-b" text-anchor="start">Lidar 2D</text>
+<text x="476" y="320" class="t t-s" text-anchor="start">360 rayos, 5 barridos/s, 0,12 a 6 m</text>
+<text x="476" y="335" class="t t-s t-m" text-anchor="start">σ = 2 cm; falla con vidrio y espejos</text>
+<rect x="464" y="350" width="362" height="60" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="476" y="370" class="t t-s t-b" text-anchor="start">Cámara</text>
+<text x="476" y="386" class="t t-s" text-anchor="start">una imagen del entorno</text>
+<text x="476" y="401" class="t t-s t-m" text-anchor="start">rica pero cara de interpretar (ver Visión)</text>
+</svg></div><figcaption><b>Quién mide qué en la aspiradora.</b> A la izquierda, los propioceptivos (codificadores de rueda, giróscopo, acelerómetro y corriente del motor), que miden el estado del propio robot. A la derecha, los exteroceptivos (parachoques, sonar, infrarrojo, lidar y cámara), que miden el entorno. Cada tarjeta dice qué mide y su defecto principal.</figcaption></figure><div class="prose"><p>Ningún sensor sirve para todo. Un buen diseño combina varios: la aspiradora del curso usa los codificadores y el giróscopo para saber cómo se mueve, el lidar para saber dónde están las paredes, y el parachoques de respaldo. Cuánto se le cree a cada uno es el tema del resto del capítulo.</p></div></section>
+<section><h2>El modelo de un sensor: ruido, sesgo, deriva y valores atípicos</h2><div class="prose"><p>Un sensor no entrega la verdad: entrega un número relacionado con ella. Un <b>modelo de sensor</b> (<i>sensor model</i>) es la receta de cómo se relacionan, escrita como una ecuación o una distribución:</p><div class="math-display">z = h(x) + b + n</div><p>donde <span class="math">x</span> es el estado del mundo, <span class="math">h(x)</span> lo que mediría un sensor perfecto, <span class="math">b</span> el <b>sesgo</b> y <span class="math">n</span> el <b>ruido</b>. Los errores típicos se separan por su comportamiento en el tiempo:</p><ul><li><b>Ruido</b> (<i>noise</i>): fluctuación aleatoria de cada lectura, sin memoria. Se modela casi siempre como gaussiano de media 0 y desviación <span class="math">\sigma</span>. Con el lidar, <span class="math">\sigma</span> = 2 cm significa que el 68 % de las lecturas cae a menos de 2 cm del valor real, el 95 % a menos de 4 cm y el 99 % a menos de 5 cm (en el laboratorio, sin fallas, el 99,7 % de los puntos cae a menos de 5 cm). El ruido se reduce <b>promediando</b> lecturas.</li><li><b>Sesgo</b> (<i>bias</i>): un error constante, siempre del mismo signo (el 0,5 °/s del giróscopo, una rueda con un radio efectivo 2 % menor que el nominal). <b>No se promedia a cero</b>: se <b>calibra</b> (se mide con el robot quieto y se resta) o se estima en línea.</li><li><b>Deriva</b> (<i>drift</i>): el sesgo no es constante sino que <b>cambia lentamente</b> (con la temperatura, con el tiempo), como un paseo aleatorio. Obliga a recalibrar o a corregir con otro sensor.</li><li><b>Factor de escala</b> (<i>scale factor</i>): la lectura es una fracción incorrecta de la real (<span class="math">z = (1 + s)\,y</span>).</li><li><b>Cuantización</b> (<i>quantization</i>): el sensor entrega números discretos; el codificador de la aspiradora no distingue menos de 0,61 mm.</li><li><b>Valores atípicos</b> (<i>outliers</i>): lecturas que no tienen nada que ver con el valor real: un reflejo, una interferencia, un vidrio. No siguen la campana: un modelo que solo tiene ruido gaussiano les da una probabilidad casi cero y se «rompe».</li></ul><p>Estos errores se <b>identifican</b> con experimentos: quieto durante unos minutos se obtienen el sesgo y el ruido (el <b>análisis de varianza de Allan</b> (<i>Allan variance</i>) separa los distintos tipos de ruido de un giróscopo). Y se <b>modelan</b> para usarlos en los filtros, que necesitan saber cuánto confiar en cada lectura.</p></div></section>
+<section><h2>El modelo de haz del lidar: impacto, ruido, objeto inesperado y lectura máxima</h2><div class="prose"><p>El ruido gaussiano de <span class="math">\sigma</span> = 2 cm describe el caso feliz. Un rayo real puede acabar de cuatro maneras, y el <b>modelo de haz</b> (<i>beam model</i>, de Thrun, Burgard y Fox, 2005) las mezcla en una sola distribución de probabilidad. Para un rayo cuya distancia <b>esperada</b> (la que mediría un lidar perfecto en la posición supuesta del robot, calculada con el mapa) es <span class="math">z^*</span>:</p><ol class="steps"><li><span><b>Impacto</b> (<i>hit</i>): el rayo da en lo que debía, con ruido. Una campana centrada en <span class="math">z^*</span>, truncada a <span class="math">[0, z_{max}]</span>: <span class="math">p_{hit}(z) = \mathcal{N}(z;\, z^*, \sigma^2)</span>, con <span class="math">\sigma</span> = 2 cm.</span></li><li><span><b>Objeto inesperado</b> (<i>short</i>): algo que no estaba en el mapa (una persona, una silla movida, el gato) cortó el rayo antes. Solo puede dar lecturas <b>menores</b> que <span class="math">z^*</span>, y es más probable cerca: una exponencial <span class="math">p_{short}(z) = \eta\,\lambda\,e^{-\lambda z}</span> para <span class="math">0 \le z &lt; z^*</span>, con <span class="math">\eta = 1/(1 - e^{-\lambda z^*})</span> para que sume 1.</span></li><li><span><b>Falla</b> (<i>max</i>): el rayo no regresó (vidrio, superficie negra, un espejo) y el sensor entrega su lectura máxima, 6,0 m. Es una <b>masa de probabilidad</b> en <span class="math">z_{max}</span>, no una densidad.</span></li><li><span><b>Lectura aleatoria</b> (<i>random</i>): cualquier cosa, sin razón: una interferencia de otro lidar, un reflejo. Una distribución uniforme: <span class="math">p_{rand}(z) = 1/z_{max}</span> en <span class="math">[0, z_{max})</span>.</span></li></ol><p>La probabilidad de una lectura es la <b>mezcla ponderada</b> (los pesos suman 1):</p><div class="math-display">p(z \mid z^*) = z_{hit}\,p_{hit}(z) + z_{short}\,p_{short}(z) + z_{max}\,p_{max}(z) + z_{rand}\,p_{rand}(z)</div></div><figure class="fig fig-comparacion" id="06-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:760px" role="img" aria-label="El modelo de haz del lidar para un rayo cuya distancia esperada es 3 metros. Cuatro componentes: impacto, una campana angosta alrededor de la distancia esperada con desviación de 2 centímetros; objeto inesperado, una exponencial decreciente que solo ocupa distancias menores que la esperada; falla, una masa de probabilidad en la lectura máxima de 6 metros; y lectura aleatoria, una densidad uniforme. Abajo, la mezcla ponderada de las cuatro." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f06d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f06d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f06d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f06d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL MODELO DE HAZ: CUATRO MANERAS EN QUE UN RAYO PUEDE ACABAR</text>
+<rect x="20" y="40" width="198" height="150" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="119" y="58" class="t t-s t-b" text-anchor="middle" style="fill:var(--accent)">Impacto</text>
+<path d="M34 150L204 150" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M34 150L34.8 150L35.7 150L36.5 150L37.3 150L38.1 150L39 150L39.8 150L40.6 150L41.5 150L42.3 150L43.1 150L44 150L44.8 150L45.6 150L46.5 150L47.3 150L48.1 150L48.9 150L49.8 150L50.6 150L51.4 150L52.3 150L53.1 150L53.9 150L54.8 150L55.6 150L56.4 150L57.2 150L58.1 150L58.9 150L59.7 150L60.6 150L61.4 150L62.2 150L63 150L63.9 150L64.7 150L65.5 150L66.4 150L67.2 150L68 150L68.9 150L69.7 150L70.5 150L71.3 150L72.2 150L73 150L73.8 150L74.7 150L75.5 150L76.3 150L77.2 150L78 150L78.8 150L79.7 150L80.5 150L81.3 150L82.1 150L83 150L83.8 150L84.6 150L85.5 150L86.3 150L87.1 150L88 150L88.8 150L89.6 150L90.4 150L91.3 150L92.1 150L92.9 150L93.8 150L94.6 150L95.4 150L96.2 150L97.1 150L97.9 150L98.7 149.9L99.6 149.8L100.4 149.7L101.2 149.5L102.1 149.2L102.9 148.7L103.7 148L104.5 146.9L105.4 145.4L106.2 143.3L107 140.5L107.9 137L108.7 132.5L109.5 127.3L110.4 121.2L111.2 114.6L112 107.5L112.8 100.5L113.7 93.9L114.5 88.2L115.3 83.8L116.2 81L117 80L117.8 81L118.7 83.8L119.5 88.2L120.3 93.9L121.2 100.5L122 107.5L122.8 114.6L123.6 121.2L124.5 127.3L125.3 132.5L126.1 137L127 140.5L127.8 143.3L128.6 145.4L129.4 146.9L130.3 148L131.1 148.7L131.9 149.2L132.8 149.5L133.6 149.7L134.4 149.8L135.3 149.9L136.1 150L136.9 150L137.8 150L138.6 150L139.4 150L140.2 150L141.1 150L141.9 150L142.7 150L143.6 150L144.4 150L145.2 150L146.1 150L146.9 150L147.7 150L148.5 150L149.4 150L150.2 150L151 150L151.9 150L152.7 150L153.5 150L154.3 150L155.2 150L156 150L156.8 150L157.7 150L158.5 150L159.3 150L160.2 150L161 150L161.8 150L162.7 150L163.5 150L164.3 150L165.1 150L166 150L166.8 150L167.6 150L168.5 150L169.3 150L170.1 150L170.9 150L171.8 150L172.6 150L173.4 150L174.3 150L175.1 150L175.9 150L176.8 150L177.6 150L178.4 150L179.2 150L180.1 150L180.9 150L181.7 150L182.6 150L183.4 150L184.2 150L185.1 150L185.9 150L186.7 150L187.6 150L188.4 150L189.2 150L190 150L190.9 150L191.7 150L192.5 150L193.4 150L194.2 150L195 150L195.8 150L196.7 150L197.5 150L198.3 150L199.2 150L200 150" class="ln" style="stroke:var(--accent);stroke-width:2.4;fill:none;"/>
+<text x="117" y="164" class="t t-xs t-m" text-anchor="middle">z*</text>
+<text x="196" y="164" class="t t-xs t-m" text-anchor="middle">6 m</text>
+<text x="119" y="188" class="t t-xs t-mono t-m" text-anchor="middle">p_hit</text>
+<text x="119" y="76" class="t t-xs t-m" text-anchor="middle">campana de σ = 2 cm en torno a z*</text>
+<rect x="227" y="40" width="198" height="150" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="326" y="58" class="t t-s t-b" text-anchor="middle" style="fill:var(--warm)">Objeto inesperado</text>
+<path d="M241 150L411 150" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M241 83.7L241.8 85.7L242.7 87.6L243.5 89.4L244.3 91.2L245.2 92.9L246 94.6L246.8 96.3L247.6 97.8L248.5 99.4L249.3 100.9L250.1 102.3L251 103.7L251.8 105.1L252.6 106.4L253.4 107.7L254.3 109L255.1 110.2L255.9 111.4L256.8 112.5L257.6 113.6L258.4 114.7L259.3 115.7L260.1 116.7L260.9 117.7L261.8 118.7L262.6 119.6L263.4 120.5L264.2 121.4L265.1 122.2L265.9 123L266.7 123.8L267.6 124.6L268.4 125.4L269.2 126.1L270.1 126.8L270.9 127.5L271.7 128.1L272.5 128.8L273.4 129.4L274.2 130L275 130.6L275.9 131.2L276.7 131.7L277.5 132.3L278.4 132.8L279.2 133.3L280 133.8L280.8 134.3L281.7 134.8L282.5 135.2L283.3 135.6L284.2 136.1L285 136.5L285.8 136.9L286.6 137.3L287.5 137.6L288.3 138L289.1 138.4L290 138.7L290.8 139L291.6 139.4L292.5 139.7L293.3 140L294.1 140.3L294.9 140.6L295.8 140.8L296.6 141.1L297.4 141.4L298.3 141.6L299.1 141.9L299.9 142.1L300.8 142.4L301.6 142.6L302.4 142.8L303.2 143L304.1 143.2L304.9 143.4L305.7 143.6L306.6 143.8L307.4 144L308.2 144.2L309.1 144.3L309.9 144.5L310.7 144.7L311.6 144.8L312.4 145L313.2 145.1L314 145.3L314.9 145.4L315.7 145.5L316.5 145.7L317.4 145.8L318.2 145.9L319 146L319.8 146.2L320.7 146.3L321.5 146.4L322.3 146.5L323.2 146.6L324 150L324.8 150L325.7 150L326.5 150L327.3 150L328.1 150L329 150L329.8 150L330.6 150L331.5 150L332.3 150L333.1 150L334 150L334.8 150L335.6 150L336.4 150L337.3 150L338.1 150L338.9 150L339.8 150L340.6 150L341.4 150L342.3 150L343.1 150L343.9 150L344.8 150L345.6 150L346.4 150L347.2 150L348.1 150L348.9 150L349.7 150L350.6 150L351.4 150L352.2 150L353.1 150L353.9 150L354.7 150L355.5 150L356.4 150L357.2 150L358 150L358.9 150L359.7 150L360.5 150L361.4 150L362.2 150L363 150L363.8 150L364.7 150L365.5 150L366.3 150L367.2 150L368 150L368.8 150L369.6 150L370.5 150L371.3 150L372.1 150L373 150L373.8 150L374.6 150L375.5 150L376.3 150L377.1 150L377.9 150L378.8 150L379.6 150L380.4 150L381.3 150L382.1 150L382.9 150L383.8 150L384.6 150L385.4 150L386.2 150L387.1 150L387.9 150L388.7 150L389.6 150L390.4 150L391.2 150L392.1 150L392.9 150L393.7 150L394.6 150L395.4 150L396.2 150L397 150L397.9 150L398.7 150L399.5 150L400.4 150L401.2 150L402 150L402.9 150L403.7 150L404.5 150L405.3 150L406.2 150L407 150" class="ln" style="stroke:var(--warm);stroke-width:2.4;fill:none;"/>
+<text x="324" y="164" class="t t-xs t-m" text-anchor="middle">z*</text>
+<text x="403" y="164" class="t t-xs t-m" text-anchor="middle">6 m</text>
+<text x="326" y="188" class="t t-xs t-mono t-m" text-anchor="middle">p_short</text>
+<text x="326" y="76" class="t t-xs t-m" text-anchor="middle">exponencial: algo más cerca que z*</text>
+<rect x="434" y="40" width="198" height="150" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="533" y="58" class="t t-s t-b" text-anchor="middle" style="fill:var(--good)">Falla</text>
+<path d="M448 150L618 150" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M448 150L448.8 150L449.7 150L450.5 150L451.3 150L452.1 150L453 150L453.8 150L454.6 150L455.5 150L456.3 150L457.1 150L458 150L458.8 150L459.6 150L460.4 150L461.3 150L462.1 150L462.9 150L463.8 150L464.6 150L465.4 150L466.3 150L467.1 150L467.9 150L468.8 150L469.6 150L470.4 150L471.2 150L472.1 150L472.9 150L473.7 150L474.6 150L475.4 150L476.2 150L477.1 150L477.9 150L478.7 150L479.5 150L480.4 150L481.2 150L482 150L482.9 150L483.7 150L484.5 150L485.4 150L486.2 150L487 150L487.8 150L488.7 150L489.5 150L490.3 150L491.2 150L492 150L492.8 150L493.6 150L494.5 150L495.3 150L496.1 150L497 150L497.8 150L498.6 150L499.5 150L500.3 150L501.1 150L501.9 150L502.8 150L503.6 150L504.4 150L505.3 150L506.1 150L506.9 150L507.8 150L508.6 150L509.4 150L510.2 150L511.1 150L511.9 150L512.7 150L513.6 150L514.4 150L515.2 150L516.1 150L516.9 150L517.7 150L518.5 150L519.4 150L520.2 150L521 150L521.9 150L522.7 150L523.5 150L524.4 150L525.2 150L526 150L526.9 150L527.7 150L528.5 150L529.3 150L530.2 150L531 150L531.8 150L532.7 150L533.5 150L534.3 150L535.1 150L536 150L536.8 150L537.6 150L538.5 150L539.3 150L540.1 150L541 150L541.8 150L542.6 150L543.5 150L544.3 150L545.1 150L545.9 150L546.8 150L547.6 150L548.4 150L549.3 150L550.1 150L550.9 150L551.8 150L552.6 150L553.4 150L554.2 150L555.1 150L555.9 150L556.7 150L557.6 150L558.4 150L559.2 150L560.1 150L560.9 150L561.7 150L562.5 150L563.4 150L564.2 150L565 150L565.9 150L566.7 150L567.5 150L568.4 150L569.2 150L570 150L570.8 150L571.7 150L572.5 150L573.3 150L574.2 150L575 150L575.8 150L576.6 150L577.5 150L578.3 150L579.1 150L580 150L580.8 150L581.6 150L582.5 150L583.3 150L584.1 150L584.9 150L585.8 150L586.6 150L587.4 150L588.3 150L589.1 150L589.9 150L590.8 150L591.6 150L592.4 150L593.2 150L594.1 150L594.9 150L595.7 150L596.6 150L597.4 150L598.2 150L599.1 150L599.9 150L600.7 150L601.6 150L602.4 150L603.2 150L604 150L604.9 150L605.7 150L606.5 150L607.4 150L608.2 150L609 150L609.9 150L610.7 150L611.5 150L612.3 150L613.2 150L614 150" class="ln" style="stroke:var(--good);stroke-width:2.4;fill:none;"/>
+<path d="M610 150L610 80" class="ln" style="stroke:var(--good);stroke-width:3.2;"/>
+<text x="531" y="164" class="t t-xs t-m" text-anchor="middle">z*</text>
+<text x="610" y="164" class="t t-xs t-m" text-anchor="middle">6 m</text>
+<text x="533" y="188" class="t t-xs t-mono t-m" text-anchor="middle">p_max</text>
+<text x="533" y="76" class="t t-xs t-m" text-anchor="middle">masa en la lectura máxima, 6 m</text>
+<rect x="641" y="40" width="198" height="150" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="740" y="58" class="t t-s t-b" text-anchor="middle">Azar</text>
+<path d="M655 150L825 150" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M655 132L655.8 132L656.7 132L657.5 132L658.3 132L659.1 132L660 132L660.8 132L661.6 132L662.5 132L663.3 132L664.1 132L665 132L665.8 132L666.6 132L667.5 132L668.3 132L669.1 132L669.9 132L670.8 132L671.6 132L672.4 132L673.3 132L674.1 132L674.9 132L675.8 132L676.6 132L677.4 132L678.2 132L679.1 132L679.9 132L680.7 132L681.6 132L682.4 132L683.2 132L684 132L684.9 132L685.7 132L686.5 132L687.4 132L688.2 132L689 132L689.9 132L690.7 132L691.5 132L692.4 132L693.2 132L694 132L694.8 132L695.7 132L696.5 132L697.3 132L698.2 132L699 132L699.8 132L700.6 132L701.5 132L702.3 132L703.1 132L704 132L704.8 132L705.6 132L706.5 132L707.3 132L708.1 132L709 132L709.8 132L710.6 132L711.4 132L712.3 132L713.1 132L713.9 132L714.8 132L715.6 132L716.4 132L717.2 132L718.1 132L718.9 132L719.7 132L720.6 132L721.4 132L722.2 132L723.1 132L723.9 132L724.7 132L725.5 132L726.4 132L727.2 132L728 132L728.9 132L729.7 132L730.5 132L731.4 132L732.2 132L733 132L733.9 132L734.7 132L735.5 132L736.3 132L737.2 132L738 132L738.8 132L739.7 132L740.5 132L741.3 132L742.1 132L743 132L743.8 132L744.6 132L745.5 132L746.3 132L747.1 132L748 132L748.8 132L749.6 132L750.5 132L751.3 132L752.1 132L752.9 132L753.8 132L754.6 132L755.4 132L756.3 132L757.1 132L757.9 132L758.8 132L759.6 132L760.4 132L761.2 132L762.1 132L762.9 132L763.7 132L764.6 132L765.4 132L766.2 132L767.1 132L767.9 132L768.7 132L769.5 132L770.4 132L771.2 132L772 132L772.9 132L773.7 132L774.5 132L775.4 132L776.2 132L777 132L777.8 132L778.7 132L779.5 132L780.3 132L781.2 132L782 132L782.8 132L783.6 132L784.5 132L785.3 132L786.1 132L787 132L787.8 132L788.6 132L789.5 132L790.3 132L791.1 132L791.9 132L792.8 132L793.6 132L794.4 132L795.3 132L796.1 132L796.9 132L797.8 132L798.6 132L799.4 132L800.2 132L801.1 132L801.9 132L802.7 132L803.6 132L804.4 132L805.2 132L806.1 132L806.9 132L807.7 132L808.6 132L809.4 132L810.2 132L811 132L811.9 132L812.7 132L813.5 132L814.4 132L815.2 132L816 132L816.9 132L817.7 132L818.5 132L819.3 132L820.2 132L821 132" class="ln" style="stroke:var(--muted);stroke-width:2.4;fill:none;"/>
+<text x="738" y="164" class="t t-xs t-m" text-anchor="middle">z*</text>
+<text x="817" y="164" class="t t-xs t-m" text-anchor="middle">6 m</text>
+<text x="740" y="188" class="t t-xs t-mono t-m" text-anchor="middle">p_rand</text>
+<text x="740" y="76" class="t t-xs t-m" text-anchor="middle">uniforme: cualquier valor 0 a 6 m</text>
+<rect x="20" y="206" width="820" height="244" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="34" y="228" class="t t-s t-b t-mono" text-anchor="start">La mezcla: p(z | z*) = z_hit · p_hit + z_short · p_short + z_max · p_max + z_rand · p_rand</text>
+<path d="M60 420L800 420" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M60 385.7L61.2 386L62.5 386.2L63.7 386.5L64.9 386.7L66.2 387L67.4 387.2L68.6 387.5L69.9 387.7L71.1 387.9L72.3 388.1L73.6 388.4L74.8 388.6L76 388.8L77.3 389L78.5 389.3L79.7 389.5L81 389.7L82.2 389.9L83.4 390.1L84.7 390.3L85.9 390.5L87.1 390.7L88.4 390.9L89.6 391.1L90.8 391.3L92.1 391.5L93.3 391.7L94.5 391.9L95.8 392.1L97 392.3L98.2 392.5L99.5 392.7L100.7 392.8L101.9 393L103.2 393.2L104.4 393.4L105.6 393.6L106.9 393.7L108.1 393.9L109.3 394.1L110.6 394.2L111.8 394.4L113 394.6L114.3 394.7L115.5 394.9L116.7 395.1L118 395.2L119.2 395.4L120.4 395.5L121.7 395.7L122.9 395.8L124.1 396L125.4 396.1L126.6 396.3L127.8 396.4L129.1 396.6L130.3 396.7L131.5 396.9L132.8 397L134 397.1L135.2 397.3L136.5 397.4L137.7 397.5L138.9 397.7L140.2 397.8L141.4 397.9L142.6 398.1L143.9 398.2L145.1 398.3L146.3 398.5L147.6 398.6L148.8 398.7L150 398.8L151.3 398.9L152.5 399.1L153.7 399.2L155 399.3L156.2 399.4L157.4 399.5L158.7 399.7L159.9 399.8L161.1 399.9L162.4 400L163.6 400.1L164.8 400.2L166.1 400.3L167.3 400.4L168.5 400.5L169.8 400.6L171 400.7L172.2 400.8L173.5 400.9L174.7 401L175.9 401.1L177.2 401.2L178.4 401.3L179.6 401.4L180.9 401.5L182.1 401.6L183.3 401.7L184.6 401.8L185.8 401.9L187 402L188.3 402.1L189.5 402.2L190.7 402.2L192 402.3L193.2 402.4L194.4 402.5L195.7 402.6L196.9 402.7L198.1 402.8L199.4 402.8L200.6 402.9L201.8 403L203.1 403.1L204.3 403.2L205.5 403.2L206.8 403.3L208 403.4L209.2 403.5L210.5 403.5L211.7 403.6L212.9 403.7L214.2 403.8L215.4 403.8L216.6 403.9L217.9 404L219.1 404L220.3 404.1L221.6 404.2L222.8 404.3L224 404.3L225.3 404.4L226.5 404.5L227.7 404.5L229 404.6L230.2 404.6L231.4 404.7L232.7 404.8L233.9 404.8L235.1 404.9L236.4 405L237.6 405L238.8 405.1L240.1 405.1L241.3 405.2L242.5 405.3L243.8 405.3L245 405.4L246.2 405.4L247.5 405.5L248.7 405.5L249.9 405.6L251.2 405.6L252.4 405.7L253.6 405.7L254.9 405.8L256.1 405.8L257.3 405.9L258.6 406L259.8 406L261 406.1L262.3 406.1L263.5 406.1L264.7 406.2L266 406.2L267.2 406.3L268.4 406.3L269.7 406.4L270.9 406.4L272.1 406.5L273.4 406.5L274.6 406.6L275.8 406.6L277.1 406.7L278.3 406.7L279.5 406.7L280.8 406.8L282 406.8L283.2 406.9L284.5 406.9L285.7 406.9L286.9 407L288.2 407L289.4 407.1L290.6 407.1L291.9 407.1L293.1 407.2L294.3 407.2L295.6 407.3L296.8 407.3L298 407.3L299.3 407.4L300.5 407.4L301.7 407.4L303 407.5L304.2 407.5L305.4 407.5L306.7 407.6L307.9 407.6L309.1 407.6L310.4 407.7L311.6 407.7L312.8 407.7L314.1 407.8L315.3 407.8L316.5 407.8L317.8 407.9L319 407.9L320.2 407.9L321.5 408L322.7 408L323.9 408L325.2 408.1L326.4 408.1L327.6 408.1L328.9 408.1L330.1 408.2L331.3 408.2L332.6 408.2L333.8 408.3L335 408.3L336.3 408.3L337.5 408.3L338.7 408.4L340 408.4L341.2 408.4L342.4 408.4L343.7 408.5L344.9 408.5L346.1 408.5L347.4 408.5L348.6 408.6L349.8 408.6L351.1 408.6L352.3 408.6L353.5 408.7L354.8 408.7L356 408.7L357.2 408.7L358.5 408.8L359.7 408.8L360.9 408.8L362.2 408.8L363.4 408.8L364.6 408.9L365.9 408.9L367.1 408.9L368.3 408.9L369.6 408.9L370.8 409L372 409L373.3 409L374.5 409L375.7 409L377 409.1L378.2 409.1L379.4 409.1L380.7 409.1L381.9 409.1L383.1 409.2L384.4 409.2L385.6 409.2L386.8 409.2L388.1 409.2L389.3 409.2L390.5 409.3L391.8 409.3L393 409.3L394.2 409.3L395.5 409.3L396.7 409.3L397.9 409.2L399.2 409.2L400.4 409L401.6 408.8L402.9 408.5L404.1 407.9L405.3 407.2L406.6 406.1L407.8 404.5L409 402.4L410.3 399.6L411.5 395.9L412.7 391.3L414 385.5L415.2 378.5L416.4 370.3L417.7 360.9L418.9 350.6L420.1 339.4L421.4 327.8L422.6 316.2L423.8 305.1L425.1 295L426.3 286.5L427.5 280.1L428.8 276.1L430 276L431.2 277.4L432.5 281.4L433.7 287.8L434.9 296.3L436.2 306.4L437.4 317.5L438.6 329.1L439.9 340.7L441.1 351.9L442.3 362.3L443.6 371.7L444.8 379.9L446 386.9L447.3 392.7L448.5 397.4L449.7 401.1L451 403.9L452.2 406.1L453.4 407.6L454.7 408.7L455.9 409.5L457.1 410L458.4 410.4L459.6 410.6L460.8 410.8L462.1 410.9L463.3 410.9L464.5 411L465.8 411L467 411L468.2 411L469.5 411L470.7 411L471.9 411L473.2 411L474.4 411L475.6 411L476.9 411L478.1 411L479.3 411L480.6 411L481.8 411L483 411L484.3 411L485.5 411L486.7 411L488 411L489.2 411L490.4 411L491.7 411L492.9 411L494.1 411L495.4 411L496.6 411L497.8 411L499.1 411L500.3 411L501.5 411L502.8 411L504 411L505.2 411L506.5 411L507.7 411L508.9 411L510.2 411L511.4 411L512.6 411L513.9 411L515.1 411L516.3 411L517.6 411L518.8 411L520 411L521.3 411L522.5 411L523.7 411L525 411L526.2 411L527.4 411L528.7 411L529.9 411L531.1 411L532.4 411L533.6 411L534.8 411L536.1 411L537.3 411L538.5 411L539.8 411L541 411L542.2 411L543.5 411L544.7 411L545.9 411L547.2 411L548.4 411L549.6 411L550.9 411L552.1 411L553.3 411L554.6 411L555.8 411L557 411L558.3 411L559.5 411L560.7 411L562 411L563.2 411L564.4 411L565.7 411L566.9 411L568.1 411L569.4 411L570.6 411L571.8 411L573.1 411L574.3 411L575.5 411L576.8 411L578 411L579.2 411L580.5 411L581.7 411L582.9 411L584.2 411L585.4 411L586.6 411L587.9 411L589.1 411L590.3 411L591.6 411L592.8 411L594 411L595.3 411L596.5 411L597.7 411L599 411L600.2 411L601.4 411L602.7 411L603.9 411L605.1 411L606.4 411L607.6 411L608.8 411L610.1 411L611.3 411L612.5 411L613.8 411L615 411L616.2 411L617.5 411L618.7 411L619.9 411L621.2 411L622.4 411L623.6 411L624.9 411L626.1 411L627.3 411L628.6 411L629.8 411L631 411L632.3 411L633.5 411L634.7 411L636 411L637.2 411L638.4 411L639.7 411L640.9 411L642.1 411L643.4 411L644.6 411L645.8 411L647.1 411L648.3 411L649.5 411L650.8 411L652 411L653.2 411L654.5 411L655.7 411L656.9 411L658.2 411L659.4 411L660.6 411L661.9 411L663.1 411L664.3 411L665.6 411L666.8 411L668 411L669.3 411L670.5 411L671.7 411L673 411L674.2 411L675.4 411L676.7 411L677.9 411L679.1 411L680.4 411L681.6 411L682.8 411L684.1 411L685.3 411L686.5 411L687.8 411L689 411L690.2 411L691.5 411L692.7 411L693.9 411L695.2 411L696.4 411L697.6 411L698.9 411L700.1 411L701.3 411L702.6 411L703.8 411L705 411L706.3 411L707.5 411L708.7 411L710 411L711.2 411L712.4 411L713.7 411L714.9 411L716.1 411L717.4 411L718.6 411L719.8 411L721.1 411L722.3 411L723.5 411L724.8 411L726 411L727.2 411L728.5 411L729.7 411L730.9 411L732.2 411L733.4 411L734.6 411L735.9 411L737.1 411L738.3 411L739.6 411L740.8 411L742 411L743.3 411L744.5 411L745.7 411L747 411L748.2 411L749.4 411L750.7 411L751.9 411L753.1 411L754.4 411L755.6 411L756.8 411L758.1 411L759.3 411L760.5 411L761.8 411L763 411L764.2 411L765.5 411L766.7 411L767.9 411L769.2 411L770.4 411L771.6 411L772.9 411L774.1 411L775.3 411L776.6 411L777.8 411L779 411L780.3 411L781.5 411L782.7 411L784 411L785.2 411L786.4 411L787.7 411L788.9 411L790.1 411L791.4 411L792.6 411L793.8 411L795.1 411L796.3 411L797.5 411L798.8 411L800 411" class="ln" style="stroke:var(--ink);stroke-width:2.4;fill:none;"/>
+<path d="M797 420L797 350" class="ln" style="stroke:var(--good);stroke-width:3.2;"/>
+<text x="790" y="344" class="t t-xs" text-anchor="end" style="fill:var(--good)">lectura máxima</text>
+<text x="430" y="264" class="t t-xs" text-anchor="middle" style="fill:var(--accent)">impacto (el 90 %)</text>
+<text x="245" y="368" class="t t-xs" text-anchor="middle" style="fill:var(--warm)">objetos inesperados</text>
+<text x="615" y="398" class="t t-xs t-m" text-anchor="middle">fondo uniforme del azar</text>
+<text x="60" y="436" class="t t-xs t-m" text-anchor="middle">0 m</text>
+<text x="183.3" y="436" class="t t-xs t-m" text-anchor="middle">1 m</text>
+<text x="306.7" y="436" class="t t-xs t-m" text-anchor="middle">2 m</text>
+<text x="430" y="436" class="t t-xs t-m" text-anchor="middle">3 m</text>
+<text x="553.3" y="436" class="t t-xs t-m" text-anchor="middle">4 m</text>
+<text x="676.7" y="436" class="t t-xs t-m" text-anchor="middle">5 m</text>
+<text x="800" y="436" class="t t-xs t-m" text-anchor="middle">6 m</text>
+<text x="34" y="244" class="t t-xs t-m" text-anchor="start">Pesos de ejemplo: z_hit 0,90, z_short 0,04, z_max 0,03, z_rand 0,03 (suman 1). Los picos y la densidad no están a escala vertical.</text>
+</svg></div><figcaption><b>Las cuatro piezas del modelo de haz</b> para un rayo con <span class="math">z^*</span> = 3 m: impacto (campana angosta), objeto inesperado (exponencial por debajo de <span class="math">z^*</span>), falla (masa en 6 m) y lectura aleatoria (plana). Abajo, la mezcla con los pesos de ejemplo (0,90, 0,04, 0,03 y 0,03). La altura del pico de impacto y las demás no están a la misma escala vertical.</figcaption></figure><div class="prose"><p>Con pesos de ejemplo <span class="math">z_{hit}</span> = 0,90, <span class="math">z_{short}</span> = 0,04, <span class="math">z_{max}</span> = 0,03 y <span class="math">z_{rand}</span> = 0,03, para un rayo con <span class="math">z^*</span> = 2,00 m, las densidades salen así (la práctica las imprime): una lectura de <b>2,00 m</b>, <b>17,96</b> por metro; de <b>2,04 m</b>, 2,44; de <b>2,10 m</b>, 0,0051 (cinco desviaciones: ya solo cuenta el fondo del azar); de <b>1,00 m</b>, 0,022 (un objeto inesperado; unas 800 veces menos probable que el impacto exacto); y de <b>6,00 m</b>, una masa de 0,03. Mira la <b>ventaja de la mezcla</b>: una lectura rara como 2,10 m valdría solo 0,00007 con la campana sola (cinco desviaciones) y aquí vale 0,005, unas 70 veces más: una lectura mala <b>no destruye</b> la hipótesis de que el robot está donde se cree.</p><p>Para un barrido completo se supone que los rayos son independientes y se multiplican, o, mejor, se suman los <b>logaritmos</b> para no perder precisión:</p><div class="math-display">\log p(\text{barrido} \mid x) = \sum_i \log p(z_i \mid z_i^*(x))</div><p>Es lo que hará el filtro de partículas del <a href="09-filtro-de-particulas.html">capítulo 9</a>: cada partícula (una pose supuesta) simula qué leería el lidar desde ahí y se compara con el barrido real. Por eso se usan <b>36 de los 360 rayos</b>: la mezcla se evalúa para cada partícula y cada rayo. El modelo de haz tiene un defecto conocido: es muy sensible a la pose (un pequeño movimiento cambia mucho <span class="math">z^*</span> junto a una esquina) y trata los rayos vecinos como independientes. El <b>modelo de campo de verosimilitud</b> (<i>likelihood field model</i>) del mismo libro es una alternativa más suave que mira la distancia del punto de impacto al obstáculo más cercano.</p></div><div class="lab" id="06-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El lidar de la aspiradora: cambia el ruido y la tasa de lecturas falsas y mira la nube de puntos sobre la casa</h3></div><p class="hint">Cada punto es la lectura de un rayo del lidar de la aspiradora (naranja), dibujado donde el sensor «cree» que está el obstáculo; la lectura máxima, 6 m, no se dibuja. Arrastra la aspiradora por la casa (arrastrando desde el círculo) y mira cómo cambia lo que ve. Debajo, el modelo de haz del rayo de frente con los pesos que corresponden a la tasa de falsas lecturas: la raya vertical marca la lectura actual. Los números usan la semilla 42 y el mismo azar mientras muevas deslizadores, así que los efectos se deben solo a lo que cambias. Desde la base, con σ = 2 cm y 10 % de lecturas falsas, hay 328 puntos dibujados, 32 lecturas máximas (20 son rayos que, por las puertas, no encuentran nada a menos de 6 m aunque no haya fallas) y 37 rayos con una falla inyectada: el 92,7 % de los puntos cae a menos de 5 cm del muro o mueble real. Con las fallas en 0 %, sube a 99,7 %; con σ = 5 cm y 10 % de fallas, baja a 62,7 %, y con σ = 10 cm, a 36,1 %: la nube se «engorda» alrededor de las paredes. Con 30 % de fallas es 75,5 % y se ven puntos sueltos por todo el piso, y con 40 %, 69,9 %. Pasa a 36 rayos: son 32 puntos, uno cada 10°, y con ellos se puede seguir viendo la forma de la sala pero no sus detalles. Con «Iniciar» llegan 5 barridos por segundo, cada uno con ruido nuevo.</p><style>
+[id="06-lab-1"] .r61-fig{margin:0;display:grid;gap:4px}
+[id="06-lab-1"] .r61-fig figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="06-lab-1"] .r61-fig canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+[id="06-lab-1"] #r61-c{touch-action:none;cursor:grab}
+[id="06-lab-1"] .r61-chk{display:flex;align-items:center;gap:6px;font:500 .84rem var(--f-display);color:var(--muted)}
+</style>
+<div class="ctls">
+  <label class="ctl">Ruido σ (cm) <output id="r61-s-o">2</output><input id="r61-s" type="range" min="0" max="10" step="0.5" value="2" aria-label="Desviación estándar del ruido del lidar, en centímetros"></label>
+  <label class="ctl">Lecturas falsas (%) <output id="r61-f-o">10</output><input id="r61-f" type="range" min="0" max="40" step="1" value="10" aria-label="Porcentaje de lecturas falsas: objeto inesperado, lectura máxima o lectura al azar"></label>
+</div>
+<div class="opciones">
+  <label>Rayos por barrido
+    <select id="r61-n" aria-label="Número de rayos por barrido">
+      <option value="360" selected>360 (uno por grado)</option>
+      <option value="180">180</option>
+      <option value="72">72</option>
+      <option value="36">36</option>
+    </select>
+  </label>
+  <label class="r61-chk"><span><input type="checkbox" id="r61-ray"> Dibujar los rayos</span></label>
+  <label class="r61-chk"><span><input type="checkbox" id="r61-mal"> Marcar con un aro las lecturas falsas</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r61-play" class="primary" aria-pressed="false">Iniciar (5 barridos por segundo)</button>
+  <button type="button" id="r61-one">Un barrido</button>
+  <button type="button" id="r61-seed">Otra semilla</button>
+  <button type="button" id="r61-reset">Reiniciar</button>
+</div>
+<figure class="r61-fig"><canvas id="r61-c" width="640" height="480" role="img" aria-label="La casa del curso vista desde arriba con la aspiradora y los puntos de un barrido del lidar. Arrastra la aspiradora para moverla."></canvas><figcaption>Arrastra la aspiradora. Cada punto es una lectura; la lectura máxima (6 m) no se dibuja</figcaption></figure>
+<figure class="r61-fig"><canvas id="r61-m" width="640" height="220" role="img" aria-label="Densidad del modelo de haz para el rayo frontal, en escala logarítmica, con sus cuatro componentes y la lectura actual marcada"></canvas><figcaption>Modelo de haz del rayo de frente (escala logarítmica): la lectura actual cae donde la mezcla le da más o menos crédito</figcaption></figure>
+<div class="readout texto" id="r61-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Motores de corriente continua, servomotores y motores paso a paso</h2><div class="prose"><p>Los <b>actuadores</b> (<i>actuators</i>) convierten energía en movimiento. Tres tipos de motor eléctrico cubren casi todo lo que se verá en este curso.</p><p><b>Motor de corriente continua</b> (<i>DC motor</i>, CC). Es el de las ruedas de la aspiradora. Un voltaje <span class="math">V</span> hace circular una corriente <span class="math">i</span> por las bobinas del rotor, y la corriente produce un par proporcional: <span class="math">\tau = K_t\,i</span>. A la vez, un rotor que gira genera en las mismas bobinas un voltaje contrario proporcional a su velocidad, la <b>fuerza contraelectromotriz</b> (<i>back EMF</i>): <span class="math">e = K_e\,\omega</span>. Con <span class="math">R</span> la resistencia del bobinado, <span class="math">J</span> la inercia y <span class="math">b</span> el roce:</p><div class="math-display">V = R\,i + K_e\,\omega, \qquad \tau = K_t\,i, \qquad J\,\dot\omega = K_t\,i - b\,\omega - \tau_{carga}</div><p>Se lee así: en reposo, la corriente es máxima (<span class="math">V/R</span>) y el par de arranque, también (<span class="math">K_t V / R</span>); a medida que gira, la fuerza contraelectromotriz <b>frena</b> la corriente, hasta que el par apenas basta para vencer el roce. En vacío, la velocidad se estabiliza en <span class="math">\omega_0 \approx V/K_e</span>. Con <span class="math">K_t = K_e</span> (en el Sistema Internacional de Unidades, SI, <i>International System of Units</i>, son iguales) hay una curva par-velocidad recta que baja de <span class="math">K_t V/R</span> a 0 en <span class="math">\omega_0</span>. Con números de ejemplo para un motorreductor de rueda, <span class="math">K_t = K_e</span> = 0,25 V·s/rad, <span class="math">R</span> = 3 Ω y 12 V: velocidad en vacío de 48 rad/s (458 rpm) y par de arranque de 1 N·m. Para que la aspiradora ruede a 0,30 m/s la rueda debe girar a 8,57 rad/s, así que en vacío basta con <span class="math">V</span> = 8,57 × 0,25 = 2,1 V, es decir, el 18 % de la batería.</p><p>Ese 18 % no se obtiene con un regulador sino con <b>PWM</b> (<i>pulse width modulation</i>, modulación por ancho de pulso): se conecta y desconecta el motor miles de veces por segundo y se varía la fracción de tiempo conectado (el <b>ciclo de trabajo</b>, <i>duty cycle</i>). El motor, con su inercia, solo «ve» el promedio: <span class="math">V_{prom} = D \cdot V_{bat}</span>. Con la aspiradora la señal de control que sale del controlador no es una velocidad sino un número entre −1 y 1 que se vuelve un ciclo de trabajo.</p></div><figure class="fig fig-arquitectura" id="06-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="El motor de corriente continua y los tres motores del robot. Arriba, el diagrama de bloques del motor: el voltaje V menos la fuerza contraelectromotriz Ke por omega da la corriente a través de la resistencia R; la corriente por la constante de par Kt da el par; el par menos el roce b omega acelera la inercia J y da la velocidad omega, que realimenta la fuerza contraelectromotriz. Abajo, comparación de un motor de corriente continua con codificador, un servomotor y un motor paso a paso." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f06d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f06d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f06d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f06d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">MOTORES: EL DE CORRIENTE CONTINUA COMO MODELO Y LOS TRES TIPOS</text>
+<rect x="20" y="40" width="820" height="168" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="34" y="62" class="t t-s t-b t-mono" text-anchor="start">Motor de corriente continua: V = R i + K_e ω,   τ = K_t i,   J ω̇ = K_t i − b ω</text>
+<circle cx="60" cy="130" r="14" style="fill:var(--card);stroke:var(--ink);stroke-width:1.6;"/>
+<text x="60" y="134" class="t t-s t-b" text-anchor="middle">Σ</text>
+<text x="14" y="122" class="t t-s t-b" text-anchor="start">V</text>
+<path d="M26 130L44 130" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d3-m)"/>
+<path d="M74 130L130 130" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d3-m)"/>
+<rect x="132" y="108" width="90" height="44" rx="8" class="caja" style="fill:var(--accent-soft);"/>
+<text x="177" y="135" class="t t-s t-b t-mono" text-anchor="middle">1 / R</text>
+<path d="M222 130L290 130" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d3-m)"/>
+<text x="256" y="122" class="t t-s t-mono" text-anchor="middle">i</text>
+<rect x="292" y="108" width="90" height="44" rx="8" class="caja" style="fill:var(--accent-soft);"/>
+<text x="337" y="135" class="t t-s t-b t-mono" text-anchor="middle">K_t</text>
+<path d="M382 130L440 130" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d3-m)"/>
+<text x="411" y="122" class="t t-s t-mono" text-anchor="middle">τ</text>
+<circle cx="458" cy="130" r="14" style="fill:var(--card);stroke:var(--ink);stroke-width:1.6;"/>
+<text x="458" y="134" class="t t-s t-b" text-anchor="middle">Σ</text>
+<path d="M472 130L530 130" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d3-m)"/>
+<rect x="532" y="108" width="130" height="44" rx="8" class="caja" style="fill:var(--accent-soft);"/>
+<text x="597" y="135" class="t t-s t-b t-mono" text-anchor="middle">1 / (J s + b)</text>
+<path d="M662 130L760 130" class="ln" style="stroke:var(--good);stroke-width:2.4;" marker-end="url(#f06d3-g)"/>
+<text x="711" y="122" class="t t-s t-b" text-anchor="middle" style="fill:var(--good)">ω (rad/s)</text>
+<path d="M710 130L710 178L177 178L177 152" class="ln" style="stroke:var(--warm);stroke-width:2;fill:none;" marker-end="url(#f06d3-w)"/>
+<text x="446" y="196" class="t t-xs" text-anchor="middle" style="fill:var(--warm)">K_e ω: la fuerza contraelectromotriz resta al voltaje (el motor frena su propio avance)</text>
+<path d="M458 100L458 114" class="ln" style="stroke:var(--muted);stroke-width:1.6;fill:none;" marker-end="url(#f06d3-m)"/>
+<text x="458" y="94" class="t t-xs t-m" text-anchor="middle">b ω (roce)</text>
+<text x="34" y="200" class="t t-xs" text-anchor="start"></text>
+<rect x="20" y="224" width="268" height="200" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2;"/>
+<text x="154" y="250" class="t t-b" text-anchor="middle" style="fill:var(--accent)">Motor de CC</text>
+<text x="36" y="280" class="t t-s" text-anchor="start">Se manda un voltaje (PWM).</text>
+<text x="36" y="302" class="t t-s" text-anchor="start">Gira libre: sin encoder no sabe</text>
+<text x="36" y="324" class="t t-s" text-anchor="start">dónde está.</text>
+<text x="36" y="346" class="t t-s" text-anchor="start">La aspiradora: uno por rueda,</text>
+<text x="36" y="368" class="t t-s t-m" text-anchor="start">con codificador de 360 pulsos.</text>
+<rect x="302" y="224" width="268" height="200" rx="8" class="caja" style="fill:var(--card);stroke:var(--good);stroke-width:2;"/>
+<text x="436" y="250" class="t t-b" text-anchor="middle" style="fill:var(--good)">Servomotor</text>
+<text x="318" y="280" class="t t-s" text-anchor="start">CC + sensor de posición + lazo de</text>
+<text x="318" y="302" class="t t-s" text-anchor="start">control dentro de la carcasa.</text>
+<text x="318" y="324" class="t t-s" text-anchor="start">Se le pide un ángulo con un pulso</text>
+<text x="318" y="346" class="t t-s" text-anchor="start">de 1 a 2 ms cada 20 ms (50 Hz).</text>
+<text x="318" y="368" class="t t-s t-m" text-anchor="start">Típico en brazos pequeños.</text>
+<rect x="584" y="224" width="268" height="200" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm);stroke-width:2;"/>
+<text x="718" y="250" class="t t-b" text-anchor="middle" style="fill:var(--warm)">Paso a paso</text>
+<text x="600" y="280" class="t t-s" text-anchor="start">Gira un paso fijo por pulso:</text>
+<text x="600" y="302" class="t t-s" text-anchor="start">200 pasos por vuelta = 1,8°.</text>
+<text x="600" y="324" class="t t-s" text-anchor="start">Sin realimentación: si se pierde un</text>
+<text x="600" y="346" class="t t-s" text-anchor="start">paso, no se entera.</text>
+<text x="600" y="368" class="t t-s t-m" text-anchor="start">Impresoras 3D, cámaras, cobertura.</text>
+</svg></div><figcaption><b>El motor de corriente continua y los tres tipos de motor.</b> Arriba, el diagrama de bloques: el voltaje menos la fuerza contraelectromotriz <span class="math">K_e\omega</span> da la corriente por <span class="math">1/R</span>, el par es <span class="math">K_t i</span>, y el par menos el roce acelera la inercia <span class="math">1/(Js + b)</span> para dar la velocidad <span class="math">\omega</span>, que realimenta. Abajo, las tres familias: motor de CC (sin sensor), servomotor (CC más sensor y lazo cerrado dentro de la caja) y motor paso a paso (un paso por pulso, sin realimentación).</figcaption></figure><div class="prose"><p><b>Servomotor</b> (<i>servo</i>). Un motor de CC (o de otro tipo) con un sensor de posición y su propio <b>lazo de control</b> dentro de la misma caja. No se le manda un voltaje sino una <b>posición</b>: en los de afición, un pulso de entre 1 y 2 ms que se repite cada 20 ms (50 Hz), y el eje se coloca en el ángulo correspondiente (típicamente 1,5 ms es el centro). Son la articulación típica de los brazos pequeños y de los robots educativos. Los <b>servos industriales</b> y los de los brazos modernos son lo mismo con electrónica mejor, normalmente con control de par y velocidad.</p><p><b>Motor paso a paso</b> (<i>stepper motor</i>). Gira por <b>pasos</b> fijos: cada pulso eléctrico mueve el eje un ángulo constante, típicamente 1,8° (200 pasos por vuelta), o un dieciseisavo de eso con <i>microstepping</i>. Se coloca en un ángulo <b>sin sensor</b>, contando pulsos (lazo abierto), lo que lo hace barato y preciso, pero con un riesgo: si la carga es muy grande o acelera demasiado, <b>pierde pasos</b> y el controlador nunca se entera. Se usan en impresoras 3D y en mecanismos de baja carga.</p><div class="tbl"><table><thead><tr><th></th><th>CC con codificador</th><th>Servomotor</th><th>Paso a paso</th></tr></thead><tbody><tr><td>Qué se le manda</td><td>voltaje (PWM)</td><td>un ángulo</td><td>pulsos</td></tr><tr><td>Posición</td><td>la mide el codificador</td><td>la mide el servo</td><td>se cuenta, sin medir</td></tr><tr><td>Realimentación</td><td>afuera (el robot la cierra)</td><td>adentro</td><td>ninguna</td></tr><tr><td>Riesgo</td><td>derrapar sin saberlo</td><td>exigir más par del que da</td><td>perder pasos</td></tr><tr><td>Ejemplo</td><td>ruedas de la aspiradora</td><td>brazo pequeño</td><td>impresora 3D</td></tr></tbody></table></div><p>Los motores <b>sin escobillas</b> (<i>brushless</i>, BLDC) son la versión moderna del de CC: un controlador electrónico hace lo que hacían las escobillas, y dan más par por tamaño y durabilidad. Los usan los drones, los brazos colaborativos y muchas aspiradoras actuales.</p></div></section>
+<section><h2>Fusión de sensores: el filtro complementario</h2><div class="analogia"><b>Imagínalo así</b><p>Caminas en la oscuridad con una linterna que alumbra a ratos y un amigo que te dice «has caminado tres pasos» después de cada paso. Tu amigo no se equivoca de un paso al siguiente, pero con las horas va perdiendo la cuenta; la linterna a veces se apaga, pero cuando enciende te muestra dónde estás de verdad. Si le haces caso a tu amigo para lo inmediato y a la linterna para corregir la cuenta de a poco, aciertas mejor que con cualquiera de los dos. Es el filtro complementario.</p></div><div class="prose"><p><b>Fusionar</b> sensores es combinar varias mediciones imperfectas en una estimación mejor que cualquiera. El caso clásico es estimar la <b>inclinación</b> del robot con una IMU, y su versión más simple es el <b>filtro complementario</b> (<i>complementary filter</i>). El giróscopo es preciso a corto plazo pero deriva (su error es de <b>baja frecuencia</b>); el acelerómetro es ruidoso pero no deriva (su error es de <b>alta frecuencia</b>). Los errores se <b>complementan</b>: en las frecuencias altas hay que creerle al giróscopo y en las bajas, al acelerómetro. El filtro, en cada ciclo de <span class="math">\Delta t</span>:</p><div class="math-display">\hat\theta_k = \alpha\,\big(\hat\theta_{k-1} + \omega_k\,\Delta t\big) + (1 - \alpha)\,\theta_{acel,k}</div><p>Con <span class="math">\alpha</span> cerca de 1 (por omisión 0,98): casi todo el peso va al giróscopo integrado desde la estimación anterior, y el acelerómetro <b>tira</b> de la estimación un 2 % cada ciclo, lo justo para cancelar la deriva sin pasarle su ruido. Visto en el dominio de la frecuencia, es un <b>pasa altos</b> (<i>high-pass</i>: deja pasar los cambios rápidos y frena los lentos) sobre el giróscopo integrado más un <b>pasa bajos</b> (<i>low-pass</i>: lo contrario) sobre el acelerómetro, con la misma frecuencia de cruce, de modo que sus pesos suman 1 en todas las frecuencias. La <b>constante de tiempo</b> es</p><div class="math-display">\tau = \frac{\alpha\,\Delta t}{1 - \alpha} = \frac{0{,}98 \cdot 0{,}01}{0{,}02} = 0{,}49\ \text{s}, \qquad f_c = \frac{1}{2\pi\tau} = 0{,}32\ \text{Hz}</div><p>Para movimientos más lentos que ~3 s manda el acelerómetro, y para los más rápidos, el giróscopo. Una consecuencia útil: con un sesgo constante <span class="math">b</span> en el giróscopo, el error en régimen permanente es <span class="math">\tau b</span> = 0,49 s × 0,5 °/s = <b>0,24°</b>, en lugar de la deriva sin límite de 30° por minuto.</p></div><figure class="fig fig-flujo" id="06-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 458" style="min-width:760px" role="img" aria-label="El filtro complementario. El giróscopo se integra y pasa por un filtro pasa altos con peso alfa; el acelerómetro da un ángulo y pasa por un filtro pasa bajos con peso uno menos alfa; las dos partes se suman. Abajo, la respuesta en frecuencia: el acelerómetro domina por debajo de la frecuencia de cruce, de 0,32 hercios con alfa 0,98 a 100 hercios, y el giróscopo domina por encima." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f06d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f06d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f06d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f06d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">FILTRO COMPLEMENTARIO: EL GIRÓSCOPO MANDA EN LO RÁPIDO, EL ACELERÓMETRO EN LO LENTO</text>
+<rect x="20" y="40" width="820" height="212" rx="8" class="caja" style="fill:var(--card);"/>
+<rect x="40" y="66" width="130" height="46" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="105" y="86" class="t t-s t-b" text-anchor="middle">Giróscopo ω</text>
+<text x="105" y="102" class="t t-xs t-m" text-anchor="middle">rápido, con sesgo</text>
+<rect x="40" y="160" width="130" height="46" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="105" y="180" class="t t-s t-b" text-anchor="middle">Acelerómetro</text>
+<text x="105" y="196" class="t t-xs t-m" text-anchor="middle">ángulo ruidoso, sin sesgo</text>
+<path d="M172 89L230 89" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d4-m)"/>
+<rect x="232" y="66" width="150" height="46" rx="8" class="caja" style="fill:var(--accent-soft);"/>
+<text x="307" y="86" class="t t-s t-b t-mono" text-anchor="middle">θ + ω Δt</text>
+<text x="307" y="102" class="t t-xs t-m" text-anchor="middle">integrar (deriva)</text>
+<path d="M382 89L470 89" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d4-m)"/>
+<rect x="472" y="66" width="100" height="46" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="522" y="94" class="t t-b t-mono" text-anchor="middle">× α</text>
+<path d="M172 183L470 183" class="ln" style="stroke:var(--muted);stroke-width:2;" marker-end="url(#f06d4-m)"/>
+<rect x="472" y="160" width="100" height="46" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);"/>
+<text x="522" y="188" class="t t-s t-b t-mono" text-anchor="middle">× (1 − α)</text>
+<path d="M574 89L650 89" class="ln" style="stroke:var(--accent);stroke-width:2;" marker-end="url(#f06d4-a)"/>
+<path d="M574 183L650 183" class="ln" style="stroke:var(--accent);stroke-width:2;" marker-end="url(#f06d4-a)"/>
+<circle cx="664" cy="136" r="16" style="fill:var(--card);stroke:var(--ink);stroke-width:1.8;"/>
+<text x="664" y="141" class="t t-b" text-anchor="middle">+</text>
+<path d="M650 89L660 120" class="ln" style="stroke:var(--accent);stroke-width:2;"/>
+<path d="M650 183L660 152" class="ln" style="stroke:var(--accent);stroke-width:2;"/>
+<path d="M680 136L790 136" class="ln" style="stroke:var(--good);stroke-width:2.6;" marker-end="url(#f06d4-g)"/>
+<text x="735" y="126" class="t t-s t-b" text-anchor="middle" style="fill:var(--good)">θ estimado</text>
+<path d="M735 136L735 52L307 52L307 64" class="ln" style="stroke:var(--warm);stroke-width:1.6;fill:none;stroke-dasharray:5 4;" marker-end="url(#f06d4-w)"/>
+<text x="520" y="48" class="t t-xs t-m" text-anchor="middle">retroalimenta la estimación anterior</text>
+<text x="34" y="228" class="t t-s t-mono t-b" text-anchor="start">θₖ = α (θₖ₋₁ + ωₖ Δt) + (1 − α) θ_acelerómetro,ₖ</text>
+<text x="34" y="245" class="t t-s t-mono" text-anchor="start">τ = α Δt / (1 − α) = 0,49 s con α = 0,98 y Δt = 0,01 s;  frecuencia de cruce 1 / (2π τ) = 0,32 Hz</text>
+<rect x="20" y="264" width="820" height="182" rx="8" class="caja" style="fill:var(--card);"/>
+<text x="34" y="286" class="t t-s t-b" text-anchor="start">Respuesta en frecuencia: cuánto cuenta cada sensor en cada frecuencia</text>
+<path d="M90 414L790 414" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M90 414L90 306" class="ln" style="stroke:var(--muted);stroke-width:1;"/>
+<path d="M90 314L93.5 314.1L97 314.1L100.5 314.1L104 314.1L107.5 314.1L111 314.1L114.5 314.1L118 314.1L121.5 314.1L125 314.1L128.5 314.1L132 314.1L135.5 314.2L139 314.2L142.5 314.2L146 314.2L149.5 314.2L153 314.3L156.5 314.3L160 314.3L163.5 314.3L167 314.4L170.5 314.4L174 314.4L177.5 314.5L181 314.5L184.5 314.6L188 314.6L191.5 314.7L195 314.8L198.5 314.8L202 314.9L205.5 315L209 315.1L212.5 315.2L216 315.3L219.5 315.4L223 315.6L226.5 315.7L230 315.9L233.5 316.1L237 316.3L240.5 316.5L244 316.7L247.5 316.9L251 317.2L254.5 317.5L258 317.8L261.5 318.2L265 318.6L268.5 319L272 319.4L275.5 319.9L279 320.4L282.5 320.9L286 321.5L289.5 322.2L293 322.9L296.5 323.6L300 324.4L303.5 325.2L307 326.1L310.5 327.1L314 328.1L317.5 329.1L321 330.3L324.5 331.4L328 332.7L331.5 334L335 335.3L338.5 336.7L342 338.2L345.5 339.7L349 341.3L352.5 342.9L356 344.5L359.5 346.2L363 347.9L366.5 349.6L370 351.3L373.5 353.1L377 354.9L380.5 356.6L384 358.4L387.5 360.2L391 361.9L394.5 363.7L398 365.4L401.5 367.1L405 368.8L408.5 370.4L412 372L415.5 373.6L419 375.1L422.5 376.6L426 378.1L429.5 379.5L433 380.9L436.5 382.2L440 383.5L443.5 384.8L447 386L450.5 387.2L454 388.3L457.5 389.4L461 390.4L464.5 391.4L468 392.4L471.5 393.3L475 394.2L478.5 395.1L482 395.9L485.5 396.7L489 397.4L492.5 398.2L496 398.9L499.5 399.5L503 400.2L506.5 400.8L510 401.4L513.5 401.9L517 402.5L520.5 403L524 403.5L527.5 403.9L531 404.4L534.5 404.8L538 405.2L541.5 405.6L545 406L548.5 406.3L552 406.7L555.5 407L559 407.3L562.5 407.6L566 407.9L569.5 408.2L573 408.4L576.5 408.7L580 408.9L583.5 409.2L587 409.4L590.5 409.6L594 409.8L597.5 410L601 410.2L604.5 410.3L608 410.5L611.5 410.7L615 410.8L618.5 410.9L622 411.1L625.5 411.2L629 411.3L632.5 411.5L636 411.6L639.5 411.7L643 411.8L646.5 411.9L650 412L653.5 412.1L657 412.2L660.5 412.2L664 412.3L667.5 412.4L671 412.5L674.5 412.5L678 412.6L681.5 412.7L685 412.7L688.5 412.8L692 412.8L695.5 412.9L699 412.9L702.5 413L706 413L709.5 413.1L713 413.1L716.5 413.2L720 413.2L723.5 413.2L727 413.3L730.5 413.3L734 413.3L737.5 413.4L741 413.4L744.5 413.4L748 413.4L751.5 413.5L755 413.5L758.5 413.5L762 413.5L765.5 413.6L769 413.6L772.5 413.6L776 413.6L779.5 413.6L783 413.6L786.5 413.7L790 413.7" class="ln" style="stroke:var(--muted);stroke-width:2.6;fill:none;"/>
+<path d="M90 410.9L93.5 410.7L97 410.6L100.5 410.4L104 410.2L107.5 410.1L111 409.9L114.5 409.7L118 409.5L121.5 409.3L125 409.1L128.5 408.8L132 408.6L135.5 408.3L139 408.1L142.5 407.8L146 407.5L149.5 407.2L153 406.9L156.5 406.5L160 406.2L163.5 405.8L167 405.4L170.5 405L174 404.6L177.5 404.2L181 403.7L184.5 403.2L188 402.7L191.5 402.2L195 401.7L198.5 401.1L202 400.5L205.5 399.9L209 399.2L212.5 398.5L216 397.8L219.5 397.1L223 396.3L226.5 395.5L230 394.7L233.5 393.8L237 392.9L240.5 391.9L244 390.9L247.5 389.9L251 388.8L254.5 387.7L258 386.6L261.5 385.4L265 384.2L268.5 382.9L272 381.6L275.5 380.2L279 378.8L282.5 377.4L286 375.9L289.5 374.4L293 372.8L296.5 371.2L300 369.6L303.5 368L307 366.3L310.5 364.6L314 362.8L317.5 361.1L321 359.3L324.5 357.6L328 355.8L331.5 354L335 352.3L338.5 350.5L342 348.8L345.5 347.1L349 345.4L352.5 343.7L356 342.1L359.5 340.5L363 339L366.5 337.5L370 336.1L373.5 334.7L377 333.3L380.5 332.1L384 330.9L387.5 329.7L391 328.6L394.5 327.6L398 326.6L401.5 325.7L405 324.8L408.5 324L412 323.2L415.5 322.5L419 321.9L422.5 321.2L426 320.7L429.5 320.1L433 319.6L436.5 319.2L440 318.8L443.5 318.4L447 318L450.5 317.7L454 317.4L457.5 317.1L461 316.8L464.5 316.6L468 316.4L471.5 316.2L475 316L478.5 315.8L482 315.7L485.5 315.5L489 315.4L492.5 315.3L496 315.2L499.5 315.1L503 315L506.5 314.9L510 314.8L513.5 314.7L517 314.7L520.5 314.6L524 314.6L527.5 314.5L531 314.5L534.5 314.4L538 314.4L541.5 314.4L545 314.3L548.5 314.3L552 314.3L555.5 314.2L559 314.2L562.5 314.2L566 314.2L569.5 314.2L573 314.2L576.5 314.1L580 314.1L583.5 314.1L587 314.1L590.5 314.1L594 314.1L597.5 314.1L601 314.1L604.5 314.1L608 314.1L611.5 314.1L615 314.1L618.5 314L622 314L625.5 314L629 314L632.5 314L636 314L639.5 314L643 314L646.5 314L650 314L653.5 314L657 314L660.5 314L664 314L667.5 314L671 314L674.5 314L678 314L681.5 314L685 314L688.5 314L692 314L695.5 314L699 314L702.5 314L706 314L709.5 314L713 314L716.5 314L720 314L723.5 314L727 314L730.5 314L734 314L737.5 314L741 314L744.5 314L748 314L751.5 314L755 314L758.5 314L762 314L765.5 314L769 314L772.5 314L776 314L779.5 314L783 314L786.5 314L790 314" class="ln" style="stroke:var(--warm);stroke-width:2.6;fill:none;"/>
+<path d="M353.4 414L353.4 310" class="ln" style="stroke:var(--accent);stroke-width:1.4;stroke-dasharray:5 4;"/>
+<text x="359.4" y="312" class="t t-xs" text-anchor="start" style="fill:var(--accent)">cruce: 0,32 Hz (α = 0,98)</text>
+<text x="110" y="338" class="t t-xs t-b" text-anchor="start">acelerómetro (pasa bajos)</text>
+<text x="780" y="338" class="t t-xs t-b" text-anchor="end" style="fill:var(--warm)">giróscopo (pasa altos)</text>
+<text x="90" y="430" class="t t-xs t-m" text-anchor="middle">0,01 Hz</text>
+<text x="265" y="430" class="t t-xs t-m" text-anchor="middle">0,1 Hz</text>
+<text x="440" y="430" class="t t-xs t-m" text-anchor="middle">1 Hz</text>
+<text x="615" y="430" class="t t-xs t-m" text-anchor="middle">10 Hz</text>
+<text x="790" y="430" class="t t-xs t-m" text-anchor="middle">100 Hz</text>
+</svg></div><figcaption><b>El filtro complementario.</b> El giróscopo integrado se multiplica por <span class="math">\alpha</span> (pasa altos) y el ángulo del acelerómetro por <span class="math">1 - \alpha</span> (pasa bajos); las dos partes se suman en la estimación, que se realimenta. Abajo, el cruce de las dos respuestas en frecuencia a 0,32 Hz para <span class="math">\alpha</span> = 0,98 y <span class="math">\Delta t</span> = 0,01 s.</figcaption></figure><div class="prose"><p>Un cabeceo de ±10° a 0,2 Hz durante 60 s (las cifras del laboratorio; el simulador usa un sesgo de 0,5 °/s, ruido del giróscopo de 0,2 °/s y del acelerómetro de 3°): el giróscopo solo termina con 30,1° de error y un error cuadrático medio (RMS, <i>root mean square</i>) de 17,4°; el acelerómetro solo, 3,0° de RMS; el complementario con <span class="math">\alpha</span> = 0,98, <b>0,37°</b>: mejor que los dos. Con <span class="math">\alpha</span> = 0,90 sube a 0,69° (deja pasar más ruido) y con 0,998 a 2,33° (corrige demasiado despacio).</p><p>El filtro complementario no es óptimo, pero es barato (una multiplicación y una suma) y sorprendentemente bueno. Para 3 dimensiones existen filtros equivalentes sobre cuaterniones (<b>Mahony</b>, 2008, y <b>Madgwick</b>, 2010: informe técnico, con artículo revisado en 2011) que usan muchos controladores de vuelo sencillos de drones (los más completos usan un filtro de Kalman extendido, como se ve en el capítulo 8). La versión que <b>pondera según la confianza</b> de cada sensor y cambia el peso en cada paso es el <b>filtro de Kalman</b> del <a href="08-filtro-de-kalman.html">capítulo 8</a>.</p></div><div class="lab" id="06-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Filtro complementario: mezcla giróscopo y acelerómetro y mira cómo se compensan la deriva y el ruido</h3></div><p class="hint">Un robot que cabecea ±10° a 0,2 Hz durante 60 s con una IMU a 100 Hz. Se dibujan el ángulo real (negro), el giróscopo integrado (naranja: se va para arriba), el acelerómetro (gris: ruidoso) y el filtro complementario (azul). Con los valores de partida (<span class="math">\alpha</span> = 0,98, sesgo de 0,5 °/s, ruido de 3°), el giróscopo solo termina con 30,1° de error (RMS 17,4°), el acelerómetro con 3,0° y el complementario con 0,4°. Baja <span class="math">\alpha</span> a 0,5: el filtro copia al acelerómetro y el error sube a 1,7°; súbela a 0,998: el filtro se vuelve lento, y el sesgo no se corrige a tiempo (2,3°). Sube el sesgo a 2 °/s: el giróscopo llega a 120° de error, pero el complementario se queda en 1,0° (el error permanente es <span class="math">\tau b</span>). Sube el ruido del acelerómetro a 10°: el acelerómetro solo falla 9,9° y el complementario 1,0°. Con el sesgo en 0, el error baja a 0,28°. Activa los dos golpes (a los 20 y 40 s): el acelerómetro se sacude, pero con <span class="math">\alpha</span> = 0,98 el complementario apenas lo nota (0,38°); con <span class="math">\alpha</span> = 0,90 se deja arrastrar (0,76°). Con «Iniciar» la gráfica se dibuja diez veces más rápido que el tiempo real.</p><style>
+[id="06-lab-2"] .r62-fig{margin:0;display:grid;gap:4px}
+[id="06-lab-2"] .r62-fig figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="06-lab-2"] .r62-fig canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+[id="06-lab-2"] .r62-chk{display:flex;align-items:center;gap:6px;font:500 .84rem var(--f-display);color:var(--muted)}
+[id="06-lab-2"] .r62-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .8rem var(--f-display);color:var(--muted)}
+[id="06-lab-2"] .r62-ley i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+</style>
+<div class="ctls">
+  <label class="ctl">Coeficiente α <output id="r62-a-o">0,980</output><input id="r62-a" type="range" min="0.5" max="0.999" step="0.001" value="0.98" aria-label="Coeficiente alfa del filtro complementario: cuánto se confía en el giróscopo"></label>
+  <label class="ctl">Sesgo del giróscopo (°/s) <output id="r62-b-o">0,5</output><input id="r62-b" type="range" min="0" max="2" step="0.1" value="0.5" aria-label="Sesgo constante del giróscopo, en grados por segundo"></label>
+  <label class="ctl">Ruido del acelerómetro σ (°) <output id="r62-s-o">3</output><input id="r62-s" type="range" min="0" max="10" step="0.5" value="3" aria-label="Desviación estándar del ángulo medido con el acelerómetro, en grados"></label>
+</div>
+<div class="opciones">
+  <label>Movimiento del robot
+    <select id="r62-mov" aria-label="Movimiento de cabeceo que se simula">
+      <option value="seno" selected>Cabeceo de ±10° a 0,2 Hz</option>
+      <option value="rampa">Sube a 20° en 5 s y se queda quieto</option>
+      <option value="quieto">Quieto, nivelado</option>
+    </select>
+  </label>
+  <label class="r62-chk"><span><input type="checkbox" id="r62-golpe"> Dos golpes (a los 20 s y a los 40 s) que sacuden el acelerómetro</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r62-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r62-reset">Reiniciar</button>
+  <button type="button" id="r62-seed">Otra semilla</button>
+</div>
+<div class="r62-ley" id="r62-ley"></div>
+<figure class="r62-fig"><canvas id="r62-c" width="640" height="320" role="img" aria-label="Ángulo de inclinación del robot durante 60 segundos: el real, el del giróscopo integrado, el del acelerómetro y el del filtro complementario"></canvas><figcaption>Ángulo de cabeceo (°) durante 60 s a 100 Hz</figcaption></figure>
+<div class="readout texto" id="r62-out" aria-live="polite"><span>Cargando…</span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira el lidar de la aspiradora con ruido y fallas, calcula el modelo de haz y fusiona una IMU</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno activado y <code>casa.py</code> del <a href="01-que-es-un-robot.html">capítulo 1</a> (<code>pip install numpy matplotlib</code>).</p><ol class="steps"><li><span>Guarda este script como <code>sensores.py</code>, en la misma carpeta que <code>casa.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""sensores.py: el lidar de la aspiradora con ruido y fallas, el modelo de haz y el filtro complementario.</span>
+<span class="ln"></span>
+<span class="ln">Necesita casa.py (capítulo 1) en la misma carpeta.  Uso:  python sensores.py   imprime cifras y guarda sensores.png</span>
+<span class="ln">"""</span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from casa import CASA, ROBOT, lidar, segmentos</span>
+<span class="ln"></span>
+<span class="ln">R_MAX, SIGMA = ROBOT["lidar"]["r_max"], ROBOT["lidar"]["sigma"]</span>
+<span class="ln"># pesos de la mezcla del modelo de haz (de ejemplo): impacto, objeto inesperado, falla (lectura máxima), azar</span>
+<span class="ln">Z_HIT, Z_SHORT, Z_MAX, Z_RAND = 0.90, 0.04, 0.03, 0.03</span>
+<span class="ln">LAMBDA = 1.0                                       # 1/m: qué tan cerca suelen aparecer los objetos inesperados</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def barrido_con_fallas(pose, rng, p_falla=0.10, sigma=SIGMA):</span>
+<span class="ln">    """Lidar con ruido gaussiano y, con probabilidad p_falla por rayo, una lectura mala:</span>
+<span class="ln">    objeto inesperado (más corta), lectura máxima o lectura al azar."""</span>
+<span class="ln">    segs = segmentos()</span>
+<span class="ln">    real = lidar(pose, segs)                       # sin ruido</span>
+<span class="ln">    z = np.where(real &gt;= R_MAX, R_MAX, real + rng.normal(0, sigma, real.shape))   # sin eco: lectura máxima, sin ruido</span>
+<span class="ln">    mala = rng.random(real.shape) &lt; p_falla</span>
+<span class="ln">    tipo = rng.choice(3, size=real.shape, p=[0.4, 0.3, 0.3])</span>
+<span class="ln">    z = np.where(mala &amp; (tipo == 0), rng.uniform(0.12, 1.0, real.shape) * real, z)           # objeto inesperado</span>
+<span class="ln">    z = np.where(mala &amp; (tipo == 1), R_MAX, z)                                               # falla: lectura máxima</span>
+<span class="ln">    z = np.where(mala &amp; (tipo == 2), rng.uniform(0.12, R_MAX, real.shape), z)                # al azar</span>
+<span class="ln">    return np.clip(z, 0.12, R_MAX), real, mala</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def p_haz(z, z_esp, sigma=SIGMA):</span>
+<span class="ln">    """Densidad del modelo de haz: mezcla de impacto, objeto inesperado, lectura máxima y azar."""</span>
+<span class="ln">    hit = np.exp(-0.5 * ((z - z_esp) / sigma) ** 2) / (sigma * np.sqrt(2 * np.pi)) if 0 &lt;= z &lt;= R_MAX else 0.0</span>
+<span class="ln">    corto = 0.0</span>
+<span class="ln">    if 0 &lt;= z &lt; z_esp:</span>
+<span class="ln">        eta = 1.0 / (1 - np.exp(-LAMBDA * z_esp))</span>
+<span class="ln">        corto = eta * LAMBDA * np.exp(-LAMBDA * z)</span>
+<span class="ln">    maximo = 1.0 if abs(z - R_MAX) &lt; 1e-9 else 0.0      # masa puntual (se trata como densidad 1 sobre la lectura máxima)</span>
+<span class="ln">    azar = 1.0 / R_MAX if 0 &lt;= z &lt; R_MAX else 0.0</span>
+<span class="ln">    return Z_HIT * hit + Z_SHORT * corto + Z_MAX * maximo + Z_RAND * azar</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def complementario(gyro, acc_ang, dt, alfa=0.98, th0=0.0):</span>
+<span class="ln">    """theta_k = alfa (theta_{k-1} + w_k dt) + (1 - alfa) theta_acelerometro_k"""</span>
+<span class="ln">    th = np.empty(len(gyro))</span>
+<span class="ln">    prev = th0</span>
+<span class="ln">    for k in range(len(gyro)):</span>
+<span class="ln">        prev = alfa * (prev + gyro[k] * dt) + (1 - alfa) * acc_ang[k]</span>
+<span class="ln">        th[k] = prev</span>
+<span class="ln">    return th</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    rng = np.random.default_rng(42)</span>
+<span class="ln">    base = CASA["base"]</span>
+<span class="ln">    z, real, mala = barrido_con_fallas(base, rng)</span>
+<span class="ln">    print("Lidar desde la base, sin ruido (frente, izquierda, atrás, derecha): %.2f %.2f %.2f %.2f m"</span>
+<span class="ln">          % (real[0], real[90], real[180], real[270]))</span>
+<span class="ln">    print("Con ruido y fallas, ese barrido da: %.2f %.2f %.2f %.2f m" % (z[0], z[90], z[180], z[270]))</span>
+<span class="ln">    print("Rayos con una falla: %d de 360; lecturas máximas: %d" % (mala.sum(), (z &gt;= R_MAX).sum()))</span>
+<span class="ln">    buenos = ~mala</span>
+<span class="ln">    print("Error de los rayos buenos: media %+.3f m, desviación %.3f m" % ((z - real)[buenos].mean(), (z - real)[buenos].std()))</span>
+<span class="ln"></span>
+<span class="ln">    print("Modelo de haz para z* = 2,00 m (densidad):")</span>
+<span class="ln">    for zz in (2.00, 2.04, 2.10, 1.00, 6.00, 4.00):</span>
+<span class="ln">        print("  z = %.2f m -&gt; p = %.4g" % (zz, p_haz(zz, 2.0)))</span>
+<span class="ln"></span>
+<span class="ln">    # IMU a 100 Hz: el robot cabecea +-10 grados a 0,2 Hz durante 60 s</span>
+<span class="ln">    dt, T = 0.01, 60.0</span>
+<span class="ln">    t = np.arange(0, T, dt)</span>
+<span class="ln">    th = np.radians(10) * np.sin(2 * np.pi * 0.2 * t)</span>
+<span class="ln">    w_real = np.gradient(th, dt)</span>
+<span class="ln">    gyro = w_real + np.radians(0.5) + rng.normal(0, np.radians(0.2), t.shape)        # sesgo 0,5 °/s</span>
+<span class="ln">    acc = th + rng.normal(0, np.radians(3), t.shape)                                  # inclinación por el acelerómetro</span>
+<span class="ln">    solo_gyro = np.cumsum(gyro) * dt</span>
+<span class="ln">    errs = {"giroscopio solo": solo_gyro - th, "acelerómetro solo": acc - th}</span>
+<span class="ln">    for alfa in (0.90, 0.98, 0.998):</span>
+<span class="ln">        errs["complementario %.3f" % alfa] = complementario(gyro, acc, dt, alfa) - th</span>
+<span class="ln">    print("Cabeceo de 60 s a 100 Hz (error en grados: final y raíz del error cuadrático medio):")</span>
+<span class="ln">    for nombre, e in errs.items():</span>
+<span class="ln">        print("  %-22s final %+6.2f   RMS %5.2f" % (nombre, np.degrees(e[-1]), np.degrees(np.sqrt((e ** 2).mean()))))</span>
+<span class="ln">    print("Constante de tiempo con alfa = 0,98: %.2f s" % (0.98 * dt / 0.02))</span>
+<span class="ln"></span>
+<span class="ln">    import matplotlib</span>
+<span class="ln">    matplotlib.use("Agg")</span>
+<span class="ln">    import matplotlib.pyplot as plt</span>
+<span class="ln">    from casa import dibujar</span>
+<span class="ln">    fig, (a, b) = plt.subplots(1, 2, figsize=(12, 4.5))</span>
+<span class="ln">    dibujar(a, base, z)</span>
+<span class="ln">    a.set_title("Lidar con ruido y fallas")</span>
+<span class="ln">    b.plot(t, np.degrees(th), "k", label="real")</span>
+<span class="ln">    b.plot(t, np.degrees(solo_gyro), label="giroscopio solo")</span>
+<span class="ln">    b.plot(t, np.degrees(complementario(gyro, acc, dt)), label="complementario 0,98")</span>
+<span class="ln">    b.set_xlabel("tiempo (s)")</span>
+<span class="ln">    b.set_ylabel("ángulo (°)")</span>
+<span class="ln">    b.legend()</span>
+<span class="ln">    fig.savefig("sensores.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">    print("Listo: sensores.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 96 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Con el entorno activado, ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python sensores.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>sensores.png</code>. Cambia <code>p_falla=0.10</code> por <code>0.40</code> en <code>barrido_con_fallas</code>, y <code>np.radians(0.5)</code> (el sesgo del giróscopo) por <code>np.radians(2)</code>, y vuelve a ejecutar.</span></li></ol><p><b>Qué observar:</b> desde la base, el lidar sin ruido da <code>4.60 0.50 0.30 4.50</code> m (frente, izquierda, atrás, derecha: el sofá, la pared, la pared de atrás y la pared de x = 5). Con ruido y fallas, la semilla 42 da <code>4.61 0.51 5.90 4.49</code> m: la lectura de <b>atrás</b> es una falla (5,90 en lugar de 0,30), y el script cuenta 36 rayos fallados de 360 y 30 lecturas máximas (20 de ellas son rayos que, por las puertas, no encuentran nada a menos de 6 m). En los rayos buenos, el error tiene media 0,000 y desviación 0,019 m. El modelo de haz para <span class="math">z^*</span> = 2,00 m da 17,96 en 2,00 m, 2,435 en 2,04 m, 0,0051 en 2,10 m, 0,022 en 1,00 m, 0,03 de masa en 6 m y 0,005 en 4,00 m. En la IMU, el giróscopo solo termina con 30,1° de error y RMS 17,4°; el acelerómetro, 3,0° de RMS; el complementario, 0,90 → 0,70°, 0,98 → 0,37°, 0,998 → 2,29°. En <code>sensores.png</code>, la curva del complementario (naranja) sigue al real (negro) y la del giróscopo (azul) sube sin parar. Con el sesgo de 2 °/s, el giróscopo llega a 120° y el complementario con α = 0,98 queda cerca de 1°.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> Una aspiradora robot actual combina un lidar de bajo costo (o una cámara hacia el techo), codificadores en las ruedas, una IMU, sensores de caída (infrarrojos hacia el piso que evitan las escaleras) y un parachoques: justamente los sensores de este capítulo. En un teléfono, la IMU entrega la inclinación con un filtro complementario o de Kalman dentro del propio chip. En ROS 2 (<i>Robot Operating System</i>), cada sensor publica sus mensajes en un tema con un tipo estándar (<code>sensor_msgs/msg/LaserScan</code> para un barrido, <code>sensor_msgs/msg/Imu</code> para una IMU) y el <a href="12-ros-y-robots-reales.html">capítulo 12</a> muestra los de la aspiradora. Los fabricantes dan las especificaciones de ruido y sesgo en una hoja de datos, y calibrar significa medirlas de verdad en el robot.</p></div></section>
+<section><h2>La electrónica y los buses (I2C, SPI) están en Sistemas embebidos e IoT</h2><div class="prose"><p>Cómo se conecta el giróscopo al microcontrolador, qué es un bus I²C (<i>Inter-Integrated Circuit</i>) o SPI (<i>Serial Peripheral Interface</i>), cómo se lee un convertidor analógico-digital y cómo se genera una señal PWM con un temporizador <b>no</b> se explica aquí: es la electrónica de <a href="https://aaramirez.github.io/sistemas-embebidos/temario.html" target="_blank" rel="noopener">Sistemas embebidos e IoT</a>. Este capítulo trata a cada sensor como una caja que entrega números con ciertos errores, y a cada motor como una caja que recibe una orden y gira con cierto retraso; lo que está dentro de la caja es de ese otro curso.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un robot siente con <b>sensores propioceptivos</b> (codificadores, giróscopo y acelerómetro: su propio estado) y <b>exteroceptivos</b> (parachoques, sonar, infrarrojo, lidar y cámara: el mundo), y todos <b>mienten un poco</b>: ruido que se promedia, sesgo que se calibra, deriva que se corrige con otro sensor, valores atípicos que un buen modelo tolera. El <b>modelo de haz</b> del lidar lo hace para cada rayo con una mezcla de cuatro distribuciones (impacto, objeto inesperado, lectura máxima y azar): una lectura mala resta credibilidad pero no destruye la hipótesis. Un <b>motor de CC</b> obedece <span class="math">V = Ri + K_e\omega</span> y se maneja con PWM; el servo agrega un lazo de posición y el paso a paso cuenta pulsos. Y el <b>filtro complementario</b> fusiona un giróscopo que deriva con un acelerómetro ruidoso, con <span class="math">\hat\theta_k = \alpha(\hat\theta_{k-1} + \omega_k\Delta t) + (1-\alpha)\theta_{acel,k}</span>, para estimar mejor que cada sensor por separado. Todo sensor miente un poco: se modela cómo miente para poder creerle.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>La rueda de la aspiradora gira a 8,57 rad/s con un codificador de 360 pulsos por vuelta. ¿Cuántos pulsos llegan en un ciclo de 0,05 s?</summary><p><span class="math">8{,}57/(2\pi) \cdot 360 \cdot 0{,}05 = 24{,}6</span> pulsos (unos 491 por segundo). Por eso el control a 20 Hz puede resolver la velocidad en pasos de 0,61 mm por pulso.</p></details><details><summary>Un giróscopo con sesgo de 0,5 °/s se integra durante 2 minutos con el robot quieto. ¿Qué ángulo «mide»?</summary><p><span class="math">0{,}5 \cdot 120 = 60°</span>. Sin otro sensor que lo corrija, la deriva crece sin límite.</p></details><details><summary>¿Qué tiempo tarda el eco de un sonar en volver de un obstáculo a 3 m, con 343 m/s?</summary><p><span class="math">t = 2d/c = 6/343 = 17{,}5</span> ms.</p></details><details><summary>En el modelo de haz, ¿por qué el componente de objeto inesperado solo tiene probabilidad para lecturas menores que <span class="math">z^*</span>?</summary><p>Porque un objeto que no estaba en el mapa solo puede <b>interrumpir</b> el rayo antes de la pared esperada; nada hace que el rayo regrese desde más lejos que la pared.</p></details><details><summary>¿Por qué mezclar con un componente uniforme y uno de lectura máxima, en lugar de usar solo la campana gaussiana?</summary><p>Porque una lectura atípica tendría probabilidad casi cero con la campana sola y haría descartar una pose correcta. Los componentes anchos le dan un piso de probabilidad y el filtro tolera las fallas.</p></details><details><summary>¿Qué constante de tiempo tiene un filtro complementario con <span class="math">\alpha</span> = 0,95 y <span class="math">\Delta t</span> = 0,01 s? ¿Y su frecuencia de cruce?</summary><p><span class="math">\tau = 0{,}95 \cdot 0{,}01 / 0{,}05 = 0{,}19</span> s y <span class="math">f_c = 1/(2\pi\cdot 0{,}19) = 0{,}84</span> Hz: confía antes en el acelerómetro que el de <span class="math">\alpha</span> = 0,98.</p></details><details><summary>¿Qué sensor usarías para detectar el borde de una escalera, y por qué no el lidar de 360°?</summary><p>Uno infrarrojo apuntado hacia abajo (la ausencia de reflejo cercano indica el vacío). El lidar 2D del curso mide en un plano horizontal y no ve el piso que falta.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es la varianza de Allan y cómo se usa para medir el ruido y la inestabilidad del sesgo de un giróscopo?<small>Pista: busca «Allan variance gyroscope bias instability».</small></li><li>¿Cómo mide la rotación un giróscopo de fibra óptica (efecto Sagnac) y por qué, siendo mucho más estable que un MEMS, solo se usa en aviones, barcos y submarinos?<small>Pista: busca «fiber optic gyroscope Sagnac effect bias stability».</small></li><li>¿Cómo funciona un lidar de estado sólido (sin espejo giratorio), por ejemplo con un arreglo de fases óptico (<i>optical phased array</i>) o un flash, y qué ventajas y límites tiene frente al lidar 2D de la aspiradora?<small>Pista: busca «solid-state lidar OPA flash MEMS mirror».</small></li><li>¿Cómo se ajustan los parámetros del modelo de haz (<span class="math">z_{hit}</span>, <span class="math">z_{short}</span>, <span class="math">\sigma</span>, <span class="math">\lambda</span>) a partir de datos reales de un lidar, con el algoritmo de esperanza-maximización (EM)?<small>Pista: busca «learning intrinsic parameters beam model EM Thrun».</small></li><li>¿Cómo funciona un controlador de motor tipo puente en H y qué es el frenado regenerativo?</li><li>¿En qué consisten los filtros de Mahony y de Madgwick que se usan para estimar la orientación con una IMU de nueve ejes?</li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="http://robots.stanford.edu/probabilistic-robotics/" target="_blank" rel="noopener">Thrun, Burgard y Fox, <i>Probabilistic Robotics</i>, cap. 6 «Robot Perception» <small>el modelo de haz y el de campo de verosimilitud, en inglés</small></a><a class="vid" href="https://asl.ethz.ch/education/lectures/autonomous_mobile_robots.html" target="_blank" rel="noopener">Siegwart, Nourbakhsh y Scaramuzza, <i>Introduction to Autonomous Mobile Robots</i> (curso de ETH Zúrich) <small>sensores de robots móviles uno por uno, en inglés</small></a><a class="vid" href="https://link.springer.com/book/10.1007/978-3-319-32552-1" target="_blank" rel="noopener">Siciliano y Khatib (eds.), <i>Springer Handbook of Robotics</i> <small>la referencia del área, en inglés</small></a><a class="vid" href="https://ahrs.readthedocs.io/en/latest/filters/complementary.html" target="_blank" rel="noopener">Documentación de AHRS: filtro complementario <small>el filtro complementario con ejemplos de código para IMU, en inglés</small></a><a class="vid" href="https://docs.ros.org/en/rolling/p/sensor_msgs/" target="_blank" rel="noopener">Documentación de ROS 2: mensajes de sensores (<code>sensor_msgs</code>) <small>las formas estándar de un barrido de lidar y de una IMU, en inglés</small></a><a class="vid" href="https://www.slamtec.com/en/Lidar/A1" target="_blank" rel="noopener">Slamtec RPLIDAR <small>un lidar 2D de bajo costo y su hoja de datos, para comparar con el del curso, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="06-lab-1"]');
+  function $(id){return raiz.querySelector('#r61-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /*CORE*/
+  /* ====== Del núcleo común del curso (azar con semilla, la casa, el lidar por trazado de rayos) ====== */
+  function azar(semilla){
+    var a=semilla>>>0;
+    var u=function(){a=(a+0x6D2B79F5)>>>0;var t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
+    u.normal=function(sigma){var u1=Math.max(u(),1e-12),u2=u();return (sigma===undefined?1:sigma)*Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2);};
+    return u;
+  }
+  var CASA={ancho:8,alto:6,
+    paredes:[[0,0,8,0],[8,0,8,6],[8,6,0,6],[0,6,0,0],[5,0,5,1.0],[5,2.0,5,4.0],[5,5.0,5,6],[5,3,6.5,3],[7.5,3,8,3]],
+    muebles:{sofa:[0.4,4.9,2.6,5.7],mesa:[2.2,1.8,3.4,2.8],silla:[3.6,2.1,4.05,2.55],cama:[6.4,0.6,7.9,2.6],meson:[5.1,5.4,7.9,5.9]},
+    base:{x:0.5,y:0.3,th:Math.PI/2}};
+  var ROBOT={radio:0.17,lidar:{rMin:0.12,rMax:6.0,sigma:0.02}};
+  function segmentos(){var s=CASA.paredes.slice();for(var k in CASA.muebles){var m=CASA.muebles[k],a=m[0],b=m[1],c=m[2],d=m[3];s.push([a,b,c,b],[c,b,c,d],[c,d,a,d],[a,d,a,b]);}return s;}
+  function rayo(x,y,th,segs){
+    var dx=Math.cos(th),dy=Math.sin(th),mejor=Infinity;
+    for(var i=0;i<segs.length;i++){var s=segs[i],ex=s[2]-s[0],ey=s[3]-s[1],den=dx*ey-dy*ex;
+      if(Math.abs(den)<1e-12)continue;
+      var t=((s[0]-x)*ey-(s[1]-y)*ex)/den,u=((s[0]-x)*dy-(s[1]-y)*dx)/den;
+      if(t>1e-9&&u>=0&&u<=1&&t<mejor)mejor=t;}
+    return mejor;
+  }
+  function choca(x,y,segs){
+    for(var i=0;i<segs.length;i++){var s=segs[i],ex=s[2]-s[0],ey=s[3]-s[1],l2=ex*ex+ey*ey,t=((x-s[0])*ex+(y-s[1])*ey)/l2;t=Math.max(0,Math.min(1,t));
+      if(Math.hypot(x-s[0]-t*ex,y-s[1]-t*ey)<ROBOT.radio)return true;}
+    return false;
+  }
+  // barrido con ruido gaussiano y, con probabilidad pf por rayo, una lectura falsa:
+  // 40 % objeto inesperado (más corta), 30 % lectura máxima, 30 % lectura al azar. Devuelve distancia real y lectura.
+  function barrido(pose,segs,rnd,sigma,pf,n){
+    var L=ROBOT.lidar,z=[],real=[],mala=[];
+    for(var i=0;i<n;i++){
+      var th=pose.th+2*Math.PI*i/n,d=rayo(pose.x,pose.y,th,segs);
+      var sinEco=!isFinite(d)||d>=L.rMax;   // el rayo no vuelve: el sensor entrega la lectura máxima, sin ruido
+      if(sinEco)d=L.rMax;
+      real.push(d);
+      var v=sinEco?(rnd.normal(sigma),L.rMax):d+rnd.normal(sigma),uf=rnd(),tipo=rnd(),uv=rnd(),falsa=uf<pf;   // siempre 5 sorteos por rayo: así los cambios de parámetros no barajan el azar
+      if(falsa){
+        if(tipo<0.4)v=L.rMin+uv*(Math.max(d,L.rMin+0.01)-L.rMin);
+        else if(tipo<0.7)v=L.rMax;
+        else v=L.rMin+uv*(L.rMax-L.rMin);}
+      if(v>L.rMax||v<L.rMin)v=L.rMax;
+      z.push(v);mala.push(falsa);
+    }
+    return {z:z,real:real,mala:mala};
+  }
+  // densidad del modelo de haz (impacto, objeto inesperado, lectura máxima y azar); la lectura máxima es una masa, no una densidad
+  function pHaz(z,zEsp,sigma,w){
+    var L=ROBOT.lidar,hit=0,corto=0,azarc=0,maxi=0;
+    if(z>=0&&z<=L.rMax)hit=Math.exp(-0.5*Math.pow((z-zEsp)/sigma,2))/(sigma*Math.sqrt(2*Math.PI));
+    if(z>=0&&z<zEsp){var eta=1/(1-Math.exp(-zEsp));corto=eta*Math.exp(-z);}
+    if(z>=0&&z<L.rMax)azarc=1/L.rMax;
+    return {hit:w[0]*hit,corto:w[1]*corto,azar:w[3]*azarc,max:w[2],total:w[0]*hit+w[1]*corto+w[3]*azarc};
+  }
+  /*FIN CORE*/
+
+  var cv=$('c'),cx=cv.getContext('2d'),mv=$('m'),mx=mv.getContext('2d'),E=80,segs=segmentos();
+  var pose={x:CASA.base.x,y:CASA.base.y,th:CASA.base.th},semilla=42,ciclo=0,res=null,corriendo=false,ultimo=0,arr=false;
+  function px(x,y){return [x*E,(CASA.alto-y)*E];}
+  function color(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#2a4fd6';}
+  function params(){var sg=+$('s').value/100,f=+$('f').value/100;return {sg:Math.max(sg,0.0005),f:f,n:+$('n').value};}
+  function medir(){var p=params();res=barrido(pose,segs,azar(semilla+1000003*ciclo),p.sg,p.f,p.n);}
+  function pesos(f){return [1-f,0.4*f,0.3*f,0.3*f];}
+  function dibujar(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),acc=color('--accent'),warm=color('--warm'),card=color('--card'),paper=color('--paper');
+    cx.fillStyle=paper;cx.fillRect(0,0,cv.width,cv.height);
+    cx.fillStyle=line;
+    for(var k in CASA.muebles){var m=CASA.muebles[k],a=px(m[0],m[3]);cx.fillRect(a[0],a[1],(m[2]-m[0])*E,(m[3]-m[1])*E);}
+    cx.strokeStyle=ink;cx.lineWidth=4;cx.lineCap='round';
+    CASA.paredes.forEach(function(s){var a=px(s[0],s[1]),b=px(s[2],s[3]);cx.beginPath();cx.moveTo(a[0],a[1]);cx.lineTo(b[0],b[1]);cx.stroke();});
+    var o=px(pose.x,pose.y),p=params(),L=ROBOT.lidar;
+    if(res){
+      if($('ray').checked){cx.strokeStyle=warm;cx.globalAlpha=0.25;cx.lineWidth=1;
+        for(var i=0;i<p.n;i++){var th=pose.th+2*Math.PI*i/p.n,z=res.z[i];cx.beginPath();cx.moveTo(o[0],o[1]);cx.lineTo(o[0]+z*E*Math.cos(th),o[1]-z*E*Math.sin(th));cx.stroke();}
+        cx.globalAlpha=1;}
+      for(var j=0;j<p.n;j++){
+        var z2=res.z[j];if(z2>=L.rMax-1e-9)continue;
+        var t2=pose.th+2*Math.PI*j/p.n,X=o[0]+z2*E*Math.cos(t2),Y=o[1]-z2*E*Math.sin(t2);
+        cx.fillStyle=warm;cx.beginPath();cx.arc(X,Y,2.2,0,2*Math.PI);cx.fill();
+        if($('mal').checked&&res.mala[j]){cx.strokeStyle=ink;cx.lineWidth=1.3;cx.beginPath();cx.arc(X,Y,5,0,2*Math.PI);cx.stroke();}
+      }
+    }
+    cx.fillStyle=acc;cx.beginPath();cx.arc(o[0],o[1],ROBOT.radio*E,0,2*Math.PI);cx.fill();
+    cx.strokeStyle=card;cx.lineWidth=2;cx.beginPath();cx.moveTo(o[0],o[1]);cx.lineTo(o[0]+ROBOT.radio*E*Math.cos(pose.th),o[1]-ROBOT.radio*E*Math.sin(pose.th));cx.stroke();
+    modelo();lectura();
+  }
+  function modelo(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),acc=color('--accent'),warm=color('--warm'),good=color('--good'),card=color('--card'),p=params();
+    var W=mv.width,H=mv.height,m=40,top=12,w=pesos(p.f),zs=res?res.real[0]:4.6,L=ROBOT.lidar;
+    mx.fillStyle=card;mx.fillRect(0,0,W,H);
+    function X(z){return m+z/L.rMax*(W-m-14);}function Y(v){return H-26-((Math.log10(Math.max(v,1e-4))+3)/5)*(H-26-top);}
+    mx.strokeStyle=line;mx.lineWidth=1;mx.fillStyle=muted;mx.font='10px sans-serif';
+    [-3,-2,-1,0,1,2].forEach(function(e){mx.beginPath();mx.moveTo(m,Y(Math.pow(10,e)));mx.lineTo(W-8,Y(Math.pow(10,e)));mx.stroke();mx.fillText('10'+(e<0?'⁻':'')+['⁰','¹','²','³'][Math.abs(e)],4,Y(Math.pow(10,e))+3);});
+    for(var z=0;z<=6;z++)mx.fillText(z+' m',X(z)-8,H-10);
+    var comp=[['hit',acc,'impacto'],['corto',warm,'objeto inesperado'],['azar',muted,'azar'],['total',ink,'mezcla']];
+    comp.forEach(function(c){
+      mx.strokeStyle=c[1];mx.lineWidth=c[0]==='total'?2.4:1.4;mx.beginPath();var ini=false;
+      for(var i=0;i<=900;i++){var zz=i/900*L.rMax,v=pHaz(zz,zs,Math.max(p.sg,0.005),w)[c[0]];if(v<=1e-4){ini=false;continue;}
+        var xx=X(zz),yy=Y(v);if(ini)mx.lineTo(xx,yy);else mx.moveTo(xx,yy);ini=true;}
+      mx.stroke();
+    });
+    // masa de la lectura máxima
+    mx.fillStyle=good;mx.beginPath();mx.arc(X(L.rMax),Y(w[2]),4,0,2*Math.PI);mx.fill();
+    mx.fillText('masa '+nf(w[2],2)+' en 6 m',X(L.rMax)-82,Y(w[2])-7);
+    // leyenda y lectura actual
+    var lx=m+8;comp.forEach(function(c){mx.fillStyle=c[1];mx.fillRect(lx,top-2,10,4);mx.fillStyle=muted;mx.fillText(c[2],lx+14,top+3);lx+=14+mx.measureText(c[2]).width+14;});
+    if(res){var z0=res.z[0];mx.strokeStyle=ink;mx.setLineDash([4,3]);mx.lineWidth=1.3;mx.beginPath();mx.moveTo(X(z0),top+8);mx.lineTo(X(z0),H-26);mx.stroke();mx.setLineDash([]);
+      mx.fillStyle=ink;mx.fillText('lectura '+nf(z0,2)+' m',Math.min(X(z0)+4,W-82),top+20);}
+  }
+  function lectura(){
+    var p=params(),L=ROBOT.lidar,n=p.n,max=0,bien=0,valid=0,sumE=0,fal=0,hay=0;
+    for(var i=0;i<n;i++){
+      if(res.z[i]>=L.rMax-1e-9){max++;} else {valid++; if(Math.abs(res.z[i]-res.real[i])<0.05)bien++;}
+      if(res.mala[i])fal++;
+      if(!res.mala[i]&&res.real[i]<L.rMax){sumE+=res.z[i]-res.real[i];hay++;}
+    }
+    var t='Rayos '+n+': '+valid+' puntos dibujados y '+max+' lecturas máximas (6 m, sin punto). '+fal+' rayos con una falla inyectada. ';
+    t+='Puntos a menos de 5 cm del muro o mueble real: '+nf(100*bien/Math.max(1,valid),1)+' %. ';
+    t+='Rayo de frente: lectura '+nf(res.z[0],2)+' m, distancia real '+nf(res.real[0],2)+' m. ';
+    t+='Aspiradora en ('+nf(pose.x,2)+'; '+nf(pose.y,2)+') m.';
+    $('out').innerHTML='<span>'+t+'</span>';
+  }
+  function una(){medir();dibujar();}
+  function bucle(ahora){
+    if(!corriendo)return;
+    if(ahora-ultimo>=200){ultimo=ahora;ciclo++;una();}
+    requestAnimationFrame(bucle);
+  }
+  function parar(){corriendo=false;$('play').textContent='Iniciar (5 barridos por segundo)';$('play').setAttribute('aria-pressed','false');}
+  $('play').addEventListener('click',function(){
+    if(corriendo){parar();return;}
+    corriendo=true;ultimo=0;$('play').textContent='Pausa';$('play').setAttribute('aria-pressed','true');requestAnimationFrame(bucle);
+  });
+  $('one').addEventListener('click',function(){ciclo++;una();});
+  $('seed').addEventListener('click',function(){semilla++;ciclo=0;una();});
+  $('reset').addEventListener('click',function(){parar();pose={x:CASA.base.x,y:CASA.base.y,th:CASA.base.th};semilla=42;ciclo=0;una();});
+  ['s','f'].forEach(function(id){$(id).addEventListener('input',function(){$(id+'-o').textContent=$(id).value.replace('.',',');una();});});
+  ['n'].forEach(function(id){$(id).addEventListener('change',una);});
+  ['ray','mal'].forEach(function(id){$(id).addEventListener('change',dibujar);});
+  function aMetros(ev){var r=cv.getBoundingClientRect(),s=cv.width/r.width;return [(ev.clientX-r.left)*s/E,CASA.alto-(ev.clientY-r.top)*s/E];}
+  function mover(ev){var m=aMetros(ev);if(!choca(m[0],m[1],segs)&&m[0]>0&&m[0]<CASA.ancho&&m[1]>0&&m[1]<CASA.alto){pose.x=m[0];pose.y=m[1];una();}}
+  cv.addEventListener('pointerdown',function(ev){var m=aMetros(ev);if(Math.hypot(m[0]-pose.x,m[1]-pose.y)<0.5){arr=true;cv.style.cursor='grabbing';try{cv.setPointerCapture(ev.pointerId);}catch(e){}mover(ev);}});
+  cv.addEventListener('pointermove',function(ev){if(arr)mover(ev);});
+  cv.addEventListener('pointerup',function(){arr=false;cv.style.cursor='grab';});
+  cv.addEventListener('pointercancel',function(){arr=false;cv.style.cursor='grab';});
+  una();
+  if(window.MutationObserver)new MutationObserver(dibujar).observe(document.documentElement,{attributes:true});
+  if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="06-lab-2"]');
+  function $(id){return raiz.querySelector('#r62-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');s[0]=s[0].replace(/\B(?=(\d{3})+(?!\d))/g,'.');return (n<0&&+Math.abs(n).toFixed(d)!==0?'−':'')+s.join(',');}
+
+  /*CORE*/
+  /* ====== IMU a 100 Hz: giróscopo con sesgo, acelerómetro con ruido y filtro complementario ====== */
+  function azar(semilla){
+    var a=semilla>>>0;
+    var u=function(){a=(a+0x6D2B79F5)>>>0;var t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
+    u.normal=function(sigma){var u1=Math.max(u(),1e-12),u2=u();return sigma*Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2);};
+    return u;
+  }
+  var DT=0.01,TF=60,N=Math.round(TF/DT),SIGMA_G=0.2;   // ruido del giróscopo, °/s
+  function angulo(mov,t){
+    if(mov==='seno')return 10*Math.sin(2*Math.PI*0.2*t);
+    if(mov==='rampa')return Math.min(t/5,1)*20;
+    return 0;
+  }
+  function generar(mov,bias,sigA,golpe,semilla){
+    var r=azar(semilla),th=[],gy=[],ac=[],k,t;
+    for(k=0;k<N;k++){t=k*DT;th.push(angulo(mov,t));}
+    for(k=0;k<N;k++){
+      var w=((k<N-1?th[k+1]:th[k])-th[k])/DT;                     // velocidad angular real (°/s)
+      gy.push(w+bias+r.normal(SIGMA_G));
+      var a=th[k]+r.normal(sigA);
+      if(golpe){var t2=k*DT;if((t2>=20&&t2<20.2)||(t2>=40&&t2<40.2))a+=25*Math.sin(2*Math.PI*10*t2);}   // sacudida de 0,2 s
+      ac.push(a);
+    }
+    return {th:th,gy:gy,ac:ac};
+  }
+  function filtros(d,alfa){
+    var solo=[],comp=[],a=0,c=0;
+    for(var k=0;k<N;k++){
+      a+=d.gy[k]*DT;solo.push(a);
+      c=alfa*(c+d.gy[k]*DT)+(1-alfa)*d.ac[k];comp.push(c);     // theta = alfa (theta + w dt) + (1 - alfa) theta_acel
+    }
+    return {solo:solo,comp:comp};
+  }
+  function rms(x,y){var s=0;for(var i=0;i<x.length;i++){var e=x[i]-y[i];s+=e*e;}return Math.sqrt(s/x.length);}
+  /*FIN CORE*/
+
+  var cv=$('c'),cx=cv.getContext('2d'),semilla=42,d,F,corriendo=false,ultimo=0,tmostrar=TF;
+  function color(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#2a4fd6';}
+  function recalcular(){
+    var alfa=+$('a').value,b=+$('b').value,s=+$('s').value;
+    $('a-o').textContent=nf(alfa,3);$('b-o').textContent=nf(b,1);$('s-o').textContent=nf(s,1).replace(/,0$/,'');
+    d=generar($('mov').value,b,s,$('golpe').checked,semilla);F=filtros(d,alfa);
+  }
+  function dibujar(){
+    var ink=color('--ink'),muted=color('--muted'),line=color('--line'),acc=color('--accent'),warm=color('--warm'),card=color('--card');
+    $('ley').innerHTML=[[ink,'real'],[warm,'giróscopo integrado'],[muted,'acelerómetro'],[acc,'filtro complementario']].map(function(c){return '<span><i style="background:'+c[0]+'"></i>'+c[1]+'</span>';}).join('');
+    var W=cv.width,H=cv.height,m=40,top=12,bot=28,lo=-40,hi=60;
+    cx.fillStyle=card;cx.fillRect(0,0,W,H);
+    function X(t){return m+t/TF*(W-m-10);}function Y(a){return H-bot-((Math.max(lo,Math.min(hi,a))-lo)/(hi-lo))*(H-bot-top);}
+    cx.strokeStyle=line;cx.lineWidth=1;cx.fillStyle=muted;cx.font='10px sans-serif';
+    [-40,-20,0,20,40,60].forEach(function(a){cx.beginPath();cx.moveTo(m,Y(a));cx.lineTo(W-8,Y(a));cx.stroke();cx.fillText(a+'°',6,Y(a)+3);});
+    [0,10,20,30,40,50,60].forEach(function(t){cx.fillText(t+' s',X(t)-8,H-10);});
+    var kmax=Math.min(N,Math.round(tmostrar/DT)+1);
+    function curva(v,col,ancho,alpha){cx.strokeStyle=col;cx.lineWidth=ancho;cx.globalAlpha=alpha;cx.beginPath();for(var k=0;k<kmax;k+=2){var x=X(k*DT),y=Y(v[k]);if(k)cx.lineTo(x,y);else cx.moveTo(x,y);}cx.stroke();cx.globalAlpha=1;}
+    curva(d.ac,muted,1,0.55);curva(F.solo,warm,2,1);curva(d.th,ink,2,1);curva(F.comp,acc,2.4,1);
+    lectura();
+  }
+  function lectura(){
+    var alfa=+$('a').value,tau=alfa*DT/(1-alfa),fc=1/(2*Math.PI*tau);
+    var eG=rms(F.solo,d.th),eA=rms(d.ac,d.th),eC=rms(F.comp,d.th),fin=F.solo[N-1]-d.th[N-1];
+    var t='Constante de tiempo τ = α·Δt/(1 − α) = '+nf(tau,2)+' s (cruce a '+nf(fc,2)+' Hz: por debajo manda el acelerómetro, por encima el giróscopo). ';
+    t+='Error de los 60 s (raíz del error cuadrático medio): giróscopo solo '+nf(eG,1)+'° (al final '+nf(fin,1)+'°), acelerómetro solo '+nf(eA,1)+'°, <b>filtro complementario '+nf(eC,1)+'°</b>.';
+    if(eC<Math.min(eG,eA)*0.5)t+=' <b class="ok">El filtro es mejor que cualquiera de los dos por separado.</b>';
+    else if(eC>=Math.min(eG,eA))t+=' <b class="warn">Con este α el filtro no mejora al mejor de los dos sensores.</b>';
+    $('out').innerHTML='<span>'+t+'</span>';
+  }
+  function bucle(ahora){
+    if(!corriendo)return;
+    if(!ultimo)ultimo=ahora;
+    tmostrar+=Math.min(0.1,(ahora-ultimo)/1000)*10;ultimo=ahora;
+    if(tmostrar>=TF){tmostrar=TF;dibujar();parar();return;}
+    dibujar();requestAnimationFrame(bucle);
+  }
+  function parar(){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');}
+  $('play').addEventListener('click',function(){
+    if(corriendo){parar();return;}
+    if(tmostrar>=TF)tmostrar=0;
+    corriendo=true;ultimo=0;$('play').textContent='Pausa';$('play').setAttribute('aria-pressed','true');requestAnimationFrame(bucle);
+  });
+  $('reset').addEventListener('click',function(){parar();semilla=42;$('a').value=0.98;$('b').value=0.5;$('s').value=3;$('golpe').checked=false;$('mov').value='seno';tmostrar=TF;recalcular();dibujar();});
+  $('seed').addEventListener('click',function(){semilla++;recalcular();dibujar();});
+  ['a','b','s'].forEach(function(id){$(id).addEventListener('input',function(){recalcular();dibujar();});});
+  ['mov','golpe'].forEach(function(id){$(id).addEventListener('change',function(){recalcular();dibujar();});});
+  recalcular();dibujar();
+  if(window.MutationObserver)new MutationObserver(dibujar).observe(document.documentElement,{attributes:true});
+  if(window.matchMedia)window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',dibujar);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,849 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Posiciones y giros · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="posiciones-y-giros">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 02 DE 12</span><h1>Representar posiciones y giros</h1><p class="lede">La aspiradora dice «la mesa está a 0,85 m, a 40° de mi frente» y el mapa necesita «la mesa está en (2,29; 1,80)». Entre las dos frases hay un cambio de punto de vista, y hacerlo bien es la mitad de la robótica. Este capítulo le da a la aspiradora un lenguaje para su posición y su orientación: marcos de referencia, ángulos de Euler y su trampa, el eje y el ángulo de Rodrigues, los cuaterniones y el árbol de marcos que usa ROS, con sus números en la casa del curso.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>Este capítulo le agrega a la aspiradora un <b>lenguaje para decir dónde está y hacia dónde mira</b>. Parte de la casa y del lidar del <a href="01-que-es-un-robot.html">capítulo 1</a> y deja la cadena de marcos <code>map → odom → base_link → laser</code> que usan la <b>odometría</b> (<i>odometry</i>, estimar cuánto se movió el robot a partir de cuánto giró cada rueda) del <a href="03-cinematica-directa.html">capítulo 3</a>, el filtro de Kalman del <a href="08-filtro-de-kalman.html">capítulo 8</a> y todo <b>ROS</b> (<i>Robot Operating System</i>, sistema operativo para robots) en el <a href="12-ros-y-robots-reales.html">capítulo 12</a>.</p></div></section>
+<section><h2>Marcos de referencia y la pose de un objeto</h2><div class="analogia"><b>Imagínalo así</b><p>Si le preguntas a alguien dónde queda el baño, «a tres pasos a tu derecha» y «en la esquina norte del segundo piso» son respuestas correctas y distintas. Las dos describen el mismo lugar desde un punto de vista diferente: la primera desde quien pregunta, la segunda desde el edificio. Un marco de referencia es un punto de vista con ejes: un origen y las direcciones de «adelante», «izquierda» y «arriba».</p></div><div class="prose"><p>Un <b>marco de referencia</b> (<i>reference frame</i>, o <i>coordinate frame</i>) es un origen y unos ejes con los que se miden posiciones. En la casa del curso, el <b>marco del mundo</b> <code>map</code> tiene el origen en la esquina inferior izquierda, el eje <span class="math">x</span> a la derecha y el <span class="math">y</span> hacia arriba; el <b>marco del robot</b> <code>base_link</code> tiene el origen en el centro de la aspiradora, con <span class="math">x</span> hacia el frente y <span class="math">y</span> hacia su izquierda. Es la convención de ROS, la <b>REP 103</b> (<i>ROS Enhancement Proposal</i> 103, propuesta de mejora de ROS: el documento que fija unidades y ejes): <span class="math">x</span> adelante, <span class="math">y</span> a la izquierda, <span class="math">z</span> arriba, en metros y radianes, con los giros positivos en sentido antihorario visto desde arriba.</p><p>Un mismo punto tiene <b>coordenadas distintas en cada marco</b>. El borde de la mesa que el lidar mide a 0,85 m y 40° a la izquierda del frente está en <span class="math">(0{,}651;\ 0{,}546)</span> en el marco del robot, y en otro lugar en el del mapa: depende de dónde esté y hacia dónde mire la aspiradora.</p><p>La <b>pose</b> (<i>pose</i>) de un objeto es su posición <b>y</b> su orientación respecto de un marco. En el plano, la pose de la aspiradora son tres números, <span class="math">(x, y, \theta)</span>: dos de posición y un ángulo. En el espacio, seis: tres de posición y tres de orientación. Decir «la pose de <code>base_link</code> en <code>map</code>» es lo mismo que decir «cómo pasar de un marco al otro»: la pose <b>es</b> una transformación entre marcos. Esa idea simple organiza todo el capítulo.</p></div><figure class="fig fig-esquema" id="02-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="La pose de la aspiradora como una transformación entre dos marcos. A la izquierda, el marco del mapa con sus ejes x e y en la esquina de la casa y el marco de la aspiradora, trasladado a (2; 1) metros y girado 30 grados. Un punto que el lidar ve en (0,651; 0,546) en el marco de la aspiradora está en (2,291; 1,799) en el marco del mapa. A la derecha, la matriz homogénea de 3 por 3 que hace esa conversión y su lectura de derecha a izquierda." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a02d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a02d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a02d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA POSE ES UNA TRANSFORMACIÓN ENTRE MARCOS</text>
+<rect x="20" y="44" width="470" height="400" rx="6" class="caja" />
+<path d="M90 400L320 400" class="ln" marker-end="url(#a02d1-m)" style="stroke:var(--muted);stroke-width:2.5"/>
+<path d="M90 400L90 100" class="ln" marker-end="url(#a02d1-m)" style="stroke:var(--muted);stroke-width:2.5"/>
+<text x="326" y="405" class="t t-b" text-anchor="start">x</text>
+<text x="96" y="94" class="t t-b" text-anchor="start">y</text>
+<text x="96" y="418" class="t t-s t-b t-m" text-anchor="start">map</text>
+<path d="M90 400L246 322" class="ln" marker-end="url(#a02d1-m)" style="stroke:var(--muted);stroke-width:1.5"/>
+<text x="150" y="380" class="t t-s" text-anchor="start">t = (2; 1)</text>
+<path d="M250 320L336.6025403784439 270.0" class="ln" marker-end="url(#a02d1-w)" style="stroke:var(--warm);stroke-width:3"/>
+<path d="M250 320L200.0 233.39745962155612" class="ln" marker-end="url(#a02d1-g)" style="stroke:var(--good);stroke-width:3"/>
+<text x="343.5307436087194" y="270.0" class="t t-b" text-anchor="start" style="fill:var(--warm)">x_b</text>
+<text x="193.0" y="226.2013071988495" class="t t-b" text-anchor="end" style="fill:var(--good)">y_b</text>
+<circle cx="250" cy="320" r="13.600000000000001" class="caja" style="fill:var(--accent);fill-opacity:.35;stroke:var(--accent)"/>
+<text x="264" y="348" class="t t-s t-b" text-anchor="start">base_link</text>
+<path d="M250 320L320 320" class="ln ln-d"/>
+<path d="M296 320A46 46 0 0 0 289.8 297.0" class="ln"/>
+<text x="302" y="314" class="t t-s" text-anchor="start">θ = 30°</text>
+<path d="M250 320L273.28 256.08000000000004" class="ln ln-d" style="stroke:var(--accent)"/>
+<circle cx="273.28" cy="256.08000000000004" r="6" class="caja" style="fill:var(--accent);stroke:var(--ink)"/>
+<text x="285.28" y="250.08000000000004" class="t t-s t-b" text-anchor="start">impacto del lidar</text>
+<text x="285.28" y="266.08000000000004" class="t t-s" text-anchor="start">en base_link: (0,651; 0,546)</text>
+<text x="285.28" y="281.08000000000004" class="t t-s" text-anchor="start">en map: (2,291; 1,799)</text>
+<text x="255" y="430" class="t t-s t-m" text-anchor="middle">un mismo punto, dos listas de números</text>
+<rect x="510" y="44" width="370" height="400" rx="6" class="c-red" />
+<text x="695" y="72" class="t t-b" text-anchor="middle">La pose como matriz homogénea</text>
+<text x="695" y="98" class="t t-s t-mono" text-anchor="middle">T = [ R  t ; 0  1 ] para el plano</text>
+<text x="695" y="140" class="t t-mono" text-anchor="middle" style="white-space:pre">⎡ cos θ  −sin θ   x ⎤</text>
+<text x="695" y="160" class="t t-mono" text-anchor="middle" style="white-space:pre">⎢ sin θ   cos θ   y ⎥</text>
+<text x="695" y="180" class="t t-mono" text-anchor="middle" style="white-space:pre">⎣   0       0      1 ⎦</text>
+<text x="695" y="214" class="t t-mono" text-anchor="middle" style="white-space:pre;fill:var(--accent)">⎡ 0,866  −0,500  2,0 ⎤</text>
+<text x="695" y="234" class="t t-mono" text-anchor="middle" style="white-space:pre;fill:var(--accent)">⎢ 0,500   0,866  1,0 ⎥</text>
+<text x="695" y="254" class="t t-mono" text-anchor="middle" style="white-space:pre;fill:var(--accent)">⎣   0       0     1   ⎦</text>
+<text x="695" y="292" class="t t-b t-mono" text-anchor="middle">p_map = T · p_base</text>
+<text x="695" y="322" class="t t-s" text-anchor="middle">se lee de derecha a izquierda:</text>
+<text x="695" y="337" class="t t-s" text-anchor="middle">primero se gira, después se traslada</text>
+<text x="695" y="372" class="t t-s" text-anchor="middle">la inversa T⁻¹ lleva del mapa al robot:</text>
+<text x="695" y="387" class="t t-s" text-anchor="middle">p_base = T⁻¹ · p_map</text>
+<text x="695" y="402" class="t t-s" text-anchor="middle">(se calcula con Rᵀ y −Rᵀt, sin invertir a ciegas)</text>
+</svg></div><figcaption><b>La pose es una transformación entre marcos.</b> A la izquierda, la casa vista desde arriba con el marco <code>map</code> y el marco <code>base_link</code> de la aspiradora, trasladado a (2; 1) m y girado 30°. El impacto del lidar es el mismo punto con dos listas de números: (0,651; 0,546) en <code>base_link</code> y (2,291; 1,799) en <code>map</code>. A la derecha, la matriz homogénea que convierte una en otra.</figcaption></figure></section>
+<section><h2>Transformaciones y coordenadas homogéneas (a fondo, en Computación gráfica)</h2><div class="prose"><p>Las <b>transformaciones</b>, las matrices de rotación y las <b>coordenadas homogéneas</b> están desarrolladas en <a href="https://aaramirez.github.io/computacion-grafica/02-transformaciones.html" target="_blank" rel="noopener">Computación gráfica, cap. 2</a>. Aquí solo hace falta lo mínimo para describir una pose.</p><p>Un giro de <span class="math">\theta</span> en el plano se escribe con la matriz <span class="math">R(\theta)</span> y un cambio de marco con <span class="math">p_{map} = R\,p_{base} + t</span>: primero gira el punto y después suma la posición <span class="math">t</span> del origen del robot. Para poder <b>componer</b> varias de estas operaciones multiplicando, se agrega una coordenada de relleno igual a 1 al punto, <span class="math">\tilde p = (x, y, 1)^T</span>, y se junta todo en una matriz <span class="math">T</span> de 3 × 3 (en el espacio, de 4 × 4):</p><div class="math-display">T = \begin{pmatrix} R &amp; t \\ 0 &amp; 1 \end{pmatrix}, \qquad \begin{pmatrix} p_{map} \\ 1 \end{pmatrix} = T \begin{pmatrix} p_{base} \\ 1 \end{pmatrix}.</div><p>Con la aspiradora en <span class="math">(2;\ 1)</span> m y <span class="math">\theta = 30°</span>,</p><div class="math-display">T = \begin{pmatrix} \cos 30° &amp; -\sin 30° &amp; 2 \\ \sin 30° &amp; \cos 30° &amp; 1 \\ 0 &amp; 0 &amp; 1 \end{pmatrix} = \begin{pmatrix} 0{,}866 &amp; -0{,}5 &amp; 2 \\ 0{,}5 &amp; 0{,}866 &amp; 1 \\ 0 &amp; 0 &amp; 1 \end{pmatrix}.</div><p>Un rayo del lidar a 40° a la izquierda del frente con una lectura de 0,85 m (el borde de la mesa) da el impacto <span class="math">p_{base} = (0{,}85\cos 40°,\ 0{,}85\sin 40°) = (0{,}651;\ 0{,}546)</span>. En el mapa:</p><div class="math-display">p_{map} = T\,\tilde p_{base} = \begin{pmatrix} 0{,}866 \cdot 0{,}651 - 0{,}5 \cdot 0{,}546 + 2 \\ 0{,}5 \cdot 0{,}651 + 0{,}866 \cdot 0{,}546 + 1 \end{pmatrix} = \begin{pmatrix} 2{,}291 \\ 1{,}799 \end{pmatrix}.</div><p>Dos propiedades hacen útil a <span class="math">T</span>. La primera: la <b>composición</b> se hace multiplicando, y se lee de derecha a izquierda. Si <span class="math">T_{AB}</span> lleva coordenadas del marco <span class="math">B</span> al <span class="math">A</span> y <span class="math">T_{BC}</span> del <span class="math">C</span> al <span class="math">B</span>, entonces <span class="math">T_{AC} = T_{AB}\,T_{BC}</span>. La segunda: la <b>inversa</b> lleva en sentido contrario, y no hace falta una inversión general, porque <span class="math">R^{-1} = R^T</span>:</p><div class="math-display">T^{-1} = \begin{pmatrix} R^T &amp; -R^T t \\ 0 &amp; 1 \end{pmatrix}.</div><p>(Para comprobarlo, multiplica <span class="math">T\,T^{-1}</span>: sale <span class="math">R R^T = I</span> arriba y <span class="math">-R R^T t + t = 0</span> al lado.) Con eso, el robot ve la silla en el marco del mapa, y el mapa la ve desde el robot. La práctica del final del capítulo repite esta cuenta en Python.</p></div></section>
+<section><h2>Ángulos de Euler y el bloqueo de cardán (<i>gimbal lock</i>)</h2><div class="analogia"><b>Imagínalo así</b><p>Piensa en tres aros de metal anidados, cada uno girando sobre el anterior, como en una brújula de barco que se mantiene horizontal aunque el barco cabecee. Si el aro de en medio se inclina hasta 90°, el aro de afuera y el de adentro quedan girando alrededor del mismo eje. Dos de los tres movimientos hacen lo mismo y ya no hay manera de girar en la tercera dirección: eso es un bloqueo de cardán.</p></div><div class="prose"><p>Los <b>ángulos de Euler</b> (<i>Euler angles</i>) describen una orientación 3D como tres giros sucesivos alrededor de tres ejes. La versión que usa ROS y la aviación es <b>guiñada-cabeceo-alabeo</b> (<i>yaw-pitch-roll</i>): primero se gira <span class="math">\psi</span> alrededor del eje <span class="math">z</span> (guiñada), después <span class="math">\theta</span> alrededor del eje <span class="math">y</span> ya girado (cabeceo) y al final <span class="math">\phi</span> alrededor del <span class="math">x</span> ya girado (alabeo). La matriz es el producto</p><div class="math-display">R = R_z(\psi)\,R_y(\theta)\,R_x(\phi) = \begin{pmatrix} c_\psi c_\theta &amp; c_\psi s_\theta s_\phi - s_\psi c_\phi &amp; c_\psi s_\theta c_\phi + s_\psi s_\phi \\ s_\psi c_\theta &amp; s_\psi s_\theta s_\phi + c_\psi c_\phi &amp; s_\psi s_\theta c_\phi - c_\psi s_\phi \\ -s_\theta &amp; c_\theta s_\phi &amp; c_\theta c_\phi \end{pmatrix},</div><p>con <span class="math">c</span> y <span class="math">s</span> por coseno y seno. Es legible (un humano entiende «guiñada 30°, cabeceo 20°, alabeo 10°») y compacta (tres números), pero tiene un defecto estructural. Con un cabeceo <span class="math">\theta = 90°</span>, <span class="math">c_\theta = 0</span> y <span class="math">s_\theta = 1</span>, y la matriz se simplifica:</p><div class="math-display">R = \begin{pmatrix} 0 &amp; \sin(\phi - \psi) &amp; \cos(\phi - \psi) \\ 0 &amp; \cos(\phi - \psi) &amp; -\sin(\phi - \psi) \\ -1 &amp; 0 &amp; 0 \end{pmatrix}.</div><p><b>Solo aparece la diferencia <span class="math">\phi - \psi</span>.</b> Dos ángulos distintos dan la misma matriz (guiñada 40°, cabeceo 90°, alabeo 10° y guiñada 70°, cabeceo 90°, alabeo 40° son la misma orientación) y se perdió un grado de libertad: es el <b>bloqueo de cardán</b> (<i>gimbal lock</i>). Hay una versión dinámica: las velocidades de los ángulos se relacionan con la velocidad angular del cuerpo (<span class="math">p</span>, <span class="math">q</span>, <span class="math">r</span> en el eje <span class="math">x</span>, <span class="math">y</span> y <span class="math">z</span> del cuerpo) con</p><div class="math-display">\dot\phi = p + (q \sin\phi + r \cos\phi)\tan\theta,\qquad \dot\theta = q \cos\phi - r \sin\phi,\qquad \dot\psi = \frac{q \sin\phi + r \cos\phi}{\cos\theta}.</div><p>Cuando <span class="math">\theta \to 90°</span>, <span class="math">\tan\theta</span> y <span class="math">1/\cos\theta</span> crecen sin límite: una rotación tranquila del cuerpo exige velocidades enormes de los ángulos. Un controlador o un filtro que trabajen con estos ángulos se vuelven inestables ahí. No es un problema de matemática abstracta: la plataforma inercial del módulo de mando del Apolo tenía tres cardanes mecánicos, y la tripulación debía vigilar el ángulo del cardán de en medio para no acercarse a los 90°.</p><p>Hay más defectos. Hay doce convenciones de ejes (ZYX, XYZ, ZXZ…), intrínsecas o extrínsecas, y es fácil confundirlas; los ángulos no se promedian ni se interpolan de forma natural; y componer dos giros exige pasar por matrices. Para un robot terrestre que solo gira alrededor de <span class="math">z</span> no importa (un solo ángulo, <span class="math">\theta</span>, sin singularidad). Para un brazo, un dron o una <b>IMU</b> (<i>inertial measurement unit</i>, unidad de medición inercial: el chip con giróscopo y acelerómetro), sí.</p></div><figure class="fig fig-esquema" id="02-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="El bloqueo de cardán con ángulos de Euler guiñada-cabeceo-alabeo. A la izquierda, con un cabeceo de 20 grados, los tres ejes de giro apuntan en direcciones distintas: el eje azul de guiñada es vertical, el verde de cabeceo es horizontal y el rojo de alabeo sigue la nariz. A la derecha, con un cabeceo de 90 grados, el eje rojo cae sobre el azul: guiñada y alabeo giran alrededor del mismo eje y se pierde un grado de libertad; solo importa la diferencia entre ambos ángulos." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a02d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a02d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a02d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL BLOQUEO DE CARDÁN: DOS DE LOS TRES EJES SE ALINEAN</text>
+<rect x="20" y="44" width="420" height="300" rx="6" class="caja" />
+<text x="230" y="70" class="t t-b" text-anchor="middle">Cabeceo = 20°: tres ejes distintos</text>
+<ellipse cx="230" cy="215" rx="120" ry="40" class="caja" style="fill:none;stroke:var(--c-enl);stroke-width:2.5"/>
+<ellipse cx="230" cy="215" rx="85" ry="85" class="caja" style="fill:none;stroke:var(--c-red);stroke-width:2.5"/>
+<ellipse cx="230" cy="215" rx="55" ry="55" class="caja" style="fill:none;stroke:var(--c-fis);stroke-width:2.5"/>
+<path d="M230 320L230 100" class="ln" marker-end="url(#a02d2-a)" style="stroke:var(--accent);stroke-width:3"/>
+<text x="238" y="103" class="t t-s t-b" text-anchor="start" style="fill:var(--accent)">guiñada (z)</text>
+<path d="M100 245L360 185" class="ln" marker-end="url(#a02d2-g)" style="stroke:var(--good);stroke-width:3"/>
+<text x="364" y="185" class="t t-s t-b" text-anchor="start" style="fill:var(--good)">cabeceo</text>
+<path d="M170 270L300 135" class="ln" marker-end="url(#a02d2-w)" style="stroke:var(--warm);stroke-width:3"/>
+<text x="304" y="133" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">alabeo (x)</text>
+<rect x="460" y="44" width="420" height="300" rx="6" class="caja" />
+<text x="670" y="70" class="t t-b" text-anchor="middle">Cabeceo = 90°: el rojo cae sobre el azul</text>
+<ellipse cx="670" cy="215" rx="120" ry="40" class="caja" style="fill:none;stroke:var(--c-enl);stroke-width:2.5"/>
+<ellipse cx="670" cy="215" rx="85" ry="85" class="caja" style="fill:none;stroke:var(--c-red);stroke-width:2.5"/>
+<ellipse cx="670" cy="215" rx="55" ry="55" class="caja" style="fill:none;stroke:var(--c-fis);stroke-width:2.5"/>
+<path d="M670 320L670 100" class="ln" marker-end="url(#a02d2-a)" style="stroke:var(--accent);stroke-width:3"/>
+<text x="662" y="103" class="t t-s t-b" text-anchor="end" style="fill:var(--accent)">guiñada (z)</text>
+<path d="M540 245L800 185" class="ln" marker-end="url(#a02d2-g)" style="stroke:var(--good);stroke-width:3"/>
+<text x="804" y="185" class="t t-s t-b" text-anchor="start" style="fill:var(--good)">cabeceo</text>
+<path d="M676 315L676 115" class="ln" marker-end="url(#a02d2-w)" style="stroke:var(--warm);stroke-width:3"/>
+<text x="684" y="119" class="t t-s t-b" text-anchor="start" style="fill:var(--warm)">alabeo (x)</text>
+<text x="748" y="301" class="t t-s t-b" text-anchor="start">ejes alineados</text>
+<text x="240" y="332" class="t t-s t-m" text-anchor="middle">R depende de ψ, θ y φ por separado</text>
+<text x="680" y="332" class="t t-s t-m" text-anchor="middle">R depende solo de φ − ψ</text>
+<rect x="20" y="358" width="860" height="88" rx="6" class="c-fis" />
+<text x="450" y="380" class="t t-s" text-anchor="middle">Con cabeceo θ = 90°, R = Rz(ψ) Ry(90°) Rx(φ) es</text>
+<text x="450" y="406" class="t t-mono t-s" text-anchor="middle">R = [ 0, sen(φ−ψ), cos(φ−ψ) ; 0, cos(φ−ψ), −sen(φ−ψ) ; −1, 0, 0 ]</text>
+<text x="450" y="432" class="t t-s t-b" text-anchor="middle">(40°, 90°, 10°), (70°, 90°, 40°) y (10°, 90°, −20°) dan la misma matriz: solo cuenta ψ − φ = 30°.</text>
+</svg></div><figcaption><b>El bloqueo de cardán.</b> A la izquierda, con un cabeceo de 20°, los tres ejes de giro (guiñada en azul, cabeceo en verde y alabeo en rojo) apuntan a direcciones distintas. A la derecha, con 90°, el eje rojo cae sobre el azul: guiñada y alabeo giran alrededor del mismo eje y la matriz solo depende de <span class="math">\phi - \psi</span>. Abajo, la matriz simplificada y tres ternas de ángulos que dan la misma orientación.</figcaption></figure><div class="lab" id="02-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Gira un objeto con ángulos de Euler hasta caer en el bloqueo de cardán y sálvalo con un cuaternión</h3></div><p class="hint">Con «Ángulos de Euler», mueve la guiñada, el cabeceo y el alabeo y mira el avión: los tres ejes de colores son los de los giros. Lleva el cabeceo a 90°: el eje rojo cae sobre el azul, la lectura avisa del bloqueo y, desde ese punto, mover la guiñada o el alabeo hace el mismo giro. Cambia a «Un cuaternión» (se conserva la orientación) y pulsa «Cabeceo +10°»: el avión sale del bloqueo sin problema. Después ve a «Interpolar»: pon (90°, 80°, 90°) y compara el camino de la nariz con los ángulos (en rojo) contra el slerp (en azul).</p><style>
+[id="02-lab-1"] #r2l1-c{width:100%;max-width:640px;height:auto;aspect-ratio:32/21;border:1px solid var(--line);touch-action:none}
+[id="02-lab-1"] .r2l1-nota{font:500 .8rem var(--f-display);color:var(--muted)}
+[id="02-lab-1"] .r2l1-pan{display:grid;gap:10px}
+</style>
+<div class="opciones">
+  <label>Qué controlas
+    <select id="r2l1-modo" aria-label="Forma de controlar la orientación">
+      <option value="euler">Ángulos de Euler: guiñada, cabeceo y alabeo</option>
+      <option value="cuat">Un cuaternión: giros pequeños sobre los ejes del cuerpo</option>
+      <option value="interp">Interpolar de la pose inicial a la que marcan los ángulos</option>
+    </select>
+  </label>
+</div>
+<div class="r2l1-pan" id="r2l1-p-euler">
+  <div class="ctls">
+    <label class="ctl">Guiñada (yaw, alrededor de z) <output id="r2l1-y-o">30°</output><input id="r2l1-y" type="range" min="-180" max="180" step="1" value="30" aria-label="Guiñada en grados"></label>
+    <label class="ctl">Cabeceo (pitch, alrededor de y) <output id="r2l1-p-o">20°</output><input id="r2l1-p" type="range" min="-90" max="90" step="1" value="20" aria-label="Cabeceo en grados"></label>
+    <label class="ctl">Alabeo (roll, alrededor de x) <output id="r2l1-r-o">0°</output><input id="r2l1-r" type="range" min="-180" max="180" step="1" value="0" aria-label="Alabeo en grados"></label>
+  </div>
+</div>
+<div class="r2l1-pan" id="r2l1-p-cuat" hidden>
+  <div class="btns">
+    <button type="button" data-g="x+">Alabeo +10° (eje x)</button><button type="button" data-g="x-">Alabeo −10°</button>
+    <button type="button" data-g="y+">Cabeceo +10° (eje y)</button><button type="button" data-g="y-">Cabeceo −10°</button>
+    <button type="button" data-g="z+">Guiñada +10° (eje z)</button><button type="button" data-g="z-">Guiñada −10°</button>
+  </div>
+  <div class="btns"><button type="button" id="r2l1-cab90">Dejar el cabeceo en 90°</button><button type="button" id="r2l1-ceros">Volver a la pose inicial</button></div>
+</div>
+<div class="r2l1-pan" id="r2l1-p-interp" hidden>
+  <div class="ctls">
+    <label class="ctl">Avance t (de la pose inicial a la final) <output id="r2l1-t-o">0,50</output><input id="r2l1-t" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Avance de la interpolación entre 0 y 1"></label>
+  </div>
+  <div class="opciones"><label><span><input type="checkbox" id="r2l1-sl" checked> Mover el objeto con slerp (si no, con los tres ángulos por separado)</span></label></div>
+</div>
+<div class="ctls">
+  <label class="ctl">Cámara <output id="r2l1-az-o">40°</output><input id="r2l1-az" type="range" min="0" max="360" step="5" value="40" aria-label="Posición de la cámara alrededor del objeto, en grados"></label>
+</div>
+<canvas id="r2l1-c" width="640" height="420" role="img" aria-label="Un avión pequeño en el centro, con tres ejes de giro dibujados: guiñada, cabeceo y alabeo. En el modo de interpolación, dos trazas muestran el camino de la nariz con los ángulos y con slerp"></canvas>
+<span class="r2l1-nota">Azul: eje de guiñada (z del mundo). Verde: eje de cabeceo. Rojo: eje de alabeo (el de la nariz). Cuando el rojo cae sobre el azul, falta un grado de libertad.</span>
+<div class="readout texto" id="r2l1-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Eje y ángulo, y la fórmula de Rodrigues</h2><div class="analogia"><b>Imagínalo así</b><p>Una puerta, sin importar cuántas bisagras tenga el edificio, solo puede hacer una cosa: girar alrededor de su eje. El <b>teorema de rotación de Euler</b> dice que cualquier cambio de orientación de un cuerpo rígido, por complicado que sea el camino, equivale a <b>un solo giro</b> de cierto ángulo alrededor de cierto eje fijo. Como abrir una puerta imaginaria.</p></div><div class="prose"><p>Si cualquier giro es «un eje y un ángulo», basta una representación con esos dos datos: un vector unitario <span class="math">k</span> (dos números libres) y un ángulo <span class="math">\theta</span>, o el <b>vector de rotación</b> (<i>rotation vector</i>) <span class="math">\omega = \theta\,k</span> (tres números, cuyo largo es el ángulo). Lo que falta es una fórmula para girar un vector <span class="math">v</span> con ellos. Se deduce en tres pasos, y es la <b>fórmula de Rodrigues</b> (Olinde Rodrigues, 1840).</p><ol class="steps"><li><span><b>Descomponer</b> <span class="math">v</span> respecto del eje: <span class="math">v = v_\parallel + v_\perp</span>, con <span class="math">v_\parallel = (k \cdot v)\,k</span> (la parte sobre el eje) y <span class="math">v_\perp = v - v_\parallel</span>.</span></li><li><span><b>La parte paralela no cambia</b> con el giro. La perpendicular gira un ángulo <span class="math">\theta</span> dentro del plano perpendicular al eje. Ese plano tiene dos direcciones: la de <span class="math">v_\perp</span> y la de <span class="math">k \times v_\perp = k \times v</span> (el producto cruz de <span class="math">k</span> con la parte paralela es cero, así que da lo mismo). Entonces <span class="math">v_{\perp,rot} = \cos\theta\,v_\perp + \sin\theta\,(k \times v)</span>.</span></li><li><span><b>Sumar:</b> <span class="math">v_{rot} = v_\parallel + \cos\theta\,v_\perp + \sin\theta\,(k \times v)</span>. Como <span class="math">v_\perp = v - v_\parallel</span>,</span></li></ol><div class="math-display">v_{rot} = \cos\theta\,v + \sin\theta\,(k \times v) + (1 - \cos\theta)(k \cdot v)\,k .</div><p>Si <span class="math">[k]_\times</span> es la matriz que hace el producto cruz (<span class="math">[k]_\times v = k \times v</span>) y se usa <span class="math">[k]_\times^2 v = k \times (k \times v) = (k \cdot v)\,k - v</span>, queda en forma de matriz:</p><div class="math-display">R = I + \sin\theta\,[k]_\times + (1 - \cos\theta)\,[k]_\times^2, \qquad [k]_\times = \begin{pmatrix} 0 &amp; -k_z &amp; k_y \\ k_z &amp; 0 &amp; -k_x \\ -k_y &amp; k_x &amp; 0 \end{pmatrix}.</div></div><figure class="fig fig-esquema" id="02-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="La fórmula de Rodrigues. El vector v se descompone respecto del eje unitario k en una parte paralela, que no cambia, y una perpendicular, que gira un ángulo theta dentro del plano perpendicular al eje. El vector girado v_rot es la suma de la parte paralela, el coseno de theta por la parte perpendicular y el seno de theta por el producto cruz de k con v." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a02d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a02d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a02d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">RODRIGUES: GIRAR UN VECTOR ALREDEDOR DE UN EJE</text>
+<rect x="20" y="44" width="520" height="400" rx="6" class="caja" />
+<path d="M230 360L230 80" class="ln" marker-end="url(#a02d3-m)" style="stroke:var(--muted);stroke-width:2.5"/>
+<text x="238" y="84" class="t t-s t-b" text-anchor="start">k (eje, unitario)</text>
+<ellipse cx="230" cy="190" rx="150" ry="45" class="caja" style="fill:none;stroke:var(--muted);stroke-dasharray:5 4"/>
+<path d="M230 360L380 190" class="ln" marker-end="url(#a02d3-a)" style="stroke:var(--accent);stroke-width:3.5"/>
+<text x="388" y="194" class="t t-b" text-anchor="start" style="fill:var(--accent)">v</text>
+<path d="M230 190L380 190" class="ln ln-d"/>
+<text x="300" y="208" class="t t-s t-b" text-anchor="middle">v⊥</text>
+<text x="216" y="275.0" class="t t-s t-b" text-anchor="end">v∥</text>
+<path d="M230 360L305.0 228.97114317029974" class="ln" marker-end="url(#a02d3-w)" style="stroke:var(--warm);stroke-width:3.5"/>
+<text x="317.0" y="252.97114317029974" class="t t-b" text-anchor="start" style="fill:var(--warm)">v_rot</text>
+<path d="M376 196A150 45 0 0 1 307.0 227.0" class="ln" marker-end="url(#a02d3-w)" style="stroke:var(--warm);stroke-width:2.5"/>
+<text x="373.9038105676658" y="234.5" class="t t-b" text-anchor="start">θ</text>
+<circle cx="230" cy="360" r="5" class="caja" style="fill:var(--ink)"/>
+<text x="220" y="380" class="t t-s" text-anchor="end">O</text>
+<text x="280" y="430" class="t t-s t-m" text-anchor="middle">el giro ocurre en el plano perpendicular al eje</text>
+<rect x="560" y="44" width="320" height="400" rx="6" class="c-red" />
+<text x="720" y="72" class="t t-b" text-anchor="middle">Tres pasos</text>
+<text x="720" y="100" class="t t-s" text-anchor="middle">1. v∥ = (k·v) k</text>
+<text x="720" y="115" class="t t-s" text-anchor="middle">no cambia con el giro</text>
+<text x="720" y="150" class="t t-s" text-anchor="middle">2. v⊥ = v − v∥</text>
+<text x="720" y="165" class="t t-s" text-anchor="middle">gira un ángulo θ en su plano:</text>
+<text x="720" y="180" class="t t-s" text-anchor="middle">cos θ · v⊥ + sen θ · (k × v)</text>
+<text x="720" y="230" class="t t-s" text-anchor="middle">3. se suman las dos partes</text>
+<text x="720" y="268" class="t t-b t-mono t-s" text-anchor="middle">v_rot = cos θ v + sen θ (k × v)</text>
+<text x="720" y="288" class="t t-b t-mono t-s" text-anchor="middle">        + (1 − cos θ)(k · v) k</text>
+<text x="720" y="330" class="t t-s" text-anchor="middle">En forma de matriz, con [k]ₓ la matriz del producto cruz:</text>
+<text x="720" y="354" class="t t-b t-mono t-s" text-anchor="middle">R = I + sen θ [k]ₓ + (1 − cos θ) [k]ₓ²</text>
+<text x="720" y="392" class="t t-s t-m" text-anchor="middle">con eje (1, 2, 2)/3 y θ = 50° es la</text>
+<text x="720" y="407" class="t t-s t-m" text-anchor="middle">misma matriz que da scipy</text>
+</svg></div><figcaption><b>Rodrigues, en dibujo.</b> El eje <span class="math">k</span> vertical; el vector <span class="math">v</span> se parte en <span class="math">v_\parallel</span> (sobre el eje, no cambia) y <span class="math">v_\perp</span> (en el plano de la elipse, gira un ángulo <span class="math">\theta</span>). El vector girado <span class="math">v_{rot}</span> suma las dos partes. A la derecha, los tres pasos y la fórmula con matrices.</figcaption></figure><div class="prose"><p>El eje y el ángulo son la forma más natural de <b>velocidad angular</b> (el eje alrededor del cual gira un cuerpo y a qué ritmo, lo que mide un giróscopo) y el vector de rotación es lo que devuelve la visión por computador para la pose de un objeto. Su defecto: cuando <span class="math">\theta = 0</span> el eje queda indefinido, y componer dos giros directamente con ejes y ángulos es incómodo. Para eso hay algo mejor.</p></div></section>
+<section><h2>Cuaterniones unitarios e interpolación esférica (<i>slerp</i>)</h2><div class="analogia"><b>Imagínalo así</b><p>Los números complejos <span class="math">a + bi</span> describen giros en el plano: multiplicar por un complejo de módulo 1 gira todo un ángulo. Los <b>cuaterniones</b> son lo mismo con tres «raíces de −1» en lugar de una, y giran el espacio. Se multiplican y se leen igual que los complejos, pero hacen falta cuatro números en lugar de dos.</p></div><div class="prose"><p>William Rowan Hamilton los descubrió en 1843 buscando una versión de los complejos para tres dimensiones, y escribió la regla en un puente de Dublín. Un <b>cuaternión</b> (<i>quaternion</i>) tiene una parte real y tres imaginarias, <span class="math">q = w + x\,i + y\,j + z\,k</span>, con <span class="math">i^2 = j^2 = k^2 = ijk = -1</span>. De ahí se deduce todo el producto. Por ejemplo, multiplicando <span class="math">ijk = -1</span> por <span class="math">k</span> a la derecha, <span class="math">ij\,k^2 = -k</span>, y como <span class="math">k^2 = -1</span>, <span class="math">ij = k</span>; igual salen <span class="math">jk = i</span> y <span class="math">ki = j</span>, y al revés con signo menos (<span class="math">ji = -k</span>): <b>no conmutan</b>. En notación (parte real, parte vectorial), el producto de Hamilton es</p><div class="math-display">(w_1, v_1)\,(w_2, v_2) = \big(w_1 w_2 - v_1 \cdot v_2,\ \ w_1 v_2 + w_2 v_1 + v_1 \times v_2\big).</div><p>Un cuaternión <b>unitario</b> (<span class="math">w^2 + x^2 + y^2 + z^2 = 1</span>) representa un giro de ángulo <span class="math">\theta</span> alrededor del eje unitario <span class="math">n</span> con</p><div class="math-display">q = \big(\cos\tfrac{\theta}{2},\ \sin\tfrac{\theta}{2}\,n\big).</div><p>Para girar un vector <span class="math">v</span>, se escribe como cuaternión puro <span class="math">p = (0, v)</span> y se calcula <span class="math">p' = q\,p\,q^*</span>, con <span class="math">q^* = (w, -\text{vector})</span> el conjugado. Con <span class="math">c = \cos\frac{\theta}{2}</span> y <span class="math">s = \sin\frac{\theta}{2}</span>, se multiplican las dos partes: <span class="math">q\,p = (-s\,n\cdot v,\ c\,v + s\,n \times v)</span>, y al multiplicar por <span class="math">q^*</span> la parte real se cancela y la vectorial queda</p><div class="math-display">c^2 v + 2cs\,(n \times v) + s^2 (n\cdot v)\,n - s^2\,(n \times v) \times n = \cos\theta\,v + \sin\theta\,(n \times v) + (1 - \cos\theta)(n \cdot v)\,n,</div><p>usando <span class="math">(n \times v) \times n = v - (n\cdot v)\,n</span>, <span class="math">c^2 - s^2 = \cos\theta</span>, <span class="math">2cs = \sin\theta</span> y <span class="math">2s^2 = 1 - \cos\theta</span>. Es <b>exactamente la fórmula de Rodrigues</b>: el cuaternión es Rodrigues empaquetado en cuatro números. Dos propiedades prácticas: <b>componer</b> es multiplicar (girar con <span class="math">q_1</span> y después con <span class="math">q_2</span> es <span class="math">q_2 q_1</span>, y son 16 multiplicaciones, no las 27 de dos matrices 3 × 3) y <span class="math">q</span> y <span class="math">-q</span> dan <b>la misma rotación</b> (doble cobertura: dos cuaterniones por orientación). No tienen singularidad: en el laboratorio, el cuaternión sigue girando cuando los ángulos de Euler se traban.</p><p>Para <b>interpolar</b> entre dos orientaciones <span class="math">q_0</span> y <span class="math">q_1</span> hace falta que la rotación avance a velocidad constante. Interpolar los cuatro números con una recta y normalizar da un camino correcto pero de velocidad irregular. La <b>interpolación esférica lineal</b>, <i>slerp</i> (<i>spherical linear interpolation</i>, de Ken Shoemake, 1985), sigue el arco del círculo máximo entre los dos puntos de la esfera de cuaterniones unitarios. Con <span class="math">\cos\Omega = q_0\cdot q_1</span>:</p><div class="math-display">\operatorname{slerp}(q_0, q_1, t) = \frac{\sin((1-t)\Omega)}{\sin\Omega}\,q_0 + \frac{\sin(t\Omega)}{\sin\Omega}\,q_1 .</div><p>Si <span class="math">q_0\cdot q_1 &lt; 0</span> se reemplaza <span class="math">q_1</span> por <span class="math">-q_1</span> para tomar el arco corto. Con los ángulos de Euler (0°, 0°, 0°) → (90°, 80°, 90°), el giro total es de 90,4°; el slerp avanza 22,6° en cada cuarto del recorrido, mientras interpolar los tres ángulos por separado avanza 34,9°, 29,8°, 24,9° y 21,1°.</p></div><figure class="fig fig-esquema" id="02-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 490" style="min-width:760px" role="img" aria-label="Cuaterniones y la interpolación esférica. A la izquierda, la regla de multiplicación de i, j y k: i por j da k, j por k da i, k por i da j, y al revés con signo menos, con la fórmula del cuaternión unitario q igual a coseno de theta medios más seno de theta medios por el eje, y el giro p' igual a q p q conjugado. A la derecha, un círculo que representa la esfera de los cuaterniones unitarios: la interpolación esférica sigue el arco con pasos iguales, mientras que la recta entre los extremos, normalizada, da pasos desiguales. El punto opuesto, menos q, representa la misma rotación." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a02d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a02d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a02d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">CUATERNIONES: PRODUCTO, ROTACIÓN E INTERPOLACIÓN ESFÉRICA</text>
+<rect x="20" y="44" width="400" height="420" rx="6" class="caja" />
+<text x="220" y="70" class="t t-b t-mono t-s" text-anchor="middle">q = w + x i + y j + z k</text>
+<text x="220" y="92" class="t t-s t-mono" text-anchor="middle">i² = j² = k² = i j k = −1</text>
+<circle cx="220.0" cy="128.0" r="18" class="caja" style="fill:var(--c-red-s);stroke:var(--c-red)"/>
+<text x="220.0" y="133.0" class="t t-b" text-anchor="middle">i</text>
+<circle cx="166.3064249653648" cy="221.0" r="18" class="caja" style="fill:var(--c-red-s);stroke:var(--c-red)"/>
+<text x="166.3064249653648" y="226.0" class="t t-b" text-anchor="middle">j</text>
+<circle cx="273.69357503463516" cy="221.00000000000003" r="18" class="caja" style="fill:var(--c-red-s);stroke:var(--c-red)"/>
+<text x="273.69357503463516" y="226.00000000000003" class="t t-b" text-anchor="middle">k</text>
+<path d="M185.1 188.4L201.2 160.6" class="ln" marker-end="url(#a02d4-m)"/>
+<path d="M236.1 221.0L203.9 221.0" class="ln" marker-end="url(#a02d4-m)"/>
+<path d="M238.8 160.6L254.9 188.5" class="ln" marker-end="url(#a02d4-m)"/>
+<text x="220" y="282" class="t t-s" text-anchor="middle">i j = k,  j k = i,  k i = j</text>
+<text x="220" y="297" class="t t-s" text-anchor="middle">en sentido contrario, con signo −</text>
+<text x="220" y="312" class="t t-s" text-anchor="middle">(no conmutan: i j = −j i)</text>
+<text x="220" y="346" class="t t-s" text-anchor="middle">giro de ángulo θ sobre el eje unitario n:</text>
+<text x="220" y="368" class="t t-s t-mono" text-anchor="middle">q = cos(θ/2) + sen(θ/2)(nₓ i + n_y j + n_z k)</text>
+<text x="220" y="392" class="t t-b t-mono" text-anchor="middle">p′ = q p q*</text>
+<text x="220" y="416" class="t t-s t-m" text-anchor="middle">q y −q dan la misma rotación (doble cobertura)</text>
+<rect x="440" y="44" width="440" height="420" rx="6" class="caja" />
+<text x="660" y="70" class="t t-b" text-anchor="middle">Slerp: pasos iguales sobre el arco</text>
+<circle cx="660" cy="280" r="125" class="caja" style="fill:none;stroke:var(--line);stroke-width:2"/>
+<circle cx="551.7468245269451" cy="217.5" r="7" class="caja" style="fill:var(--accent);stroke:var(--ink)"/>
+<text x="539.7468245269451" y="209.5" class="t t-b" text-anchor="end">q₀</text>
+<circle cx="768.2531754730549" cy="217.5" r="7" class="caja" style="fill:var(--accent);stroke:var(--ink)"/>
+<text x="780.2531754730549" y="209.5" class="t t-b" text-anchor="start">q₁</text>
+<circle cx="768.2531754730549" cy="342.50000000000006" r="6" class="caja" style="fill:none;stroke:var(--muted)"/>
+<text x="778.2531754730549" y="358.50000000000006" class="t t-s t-m" text-anchor="start">−q₀</text>
+<path d="M551.7 217.5A125 125 0 0 1 768.3 217.5" class="ln" style="stroke:var(--accent);stroke-width:3"/>
+<circle cx="597.5" cy="171.74682452694515" r="5" class="caja" style="fill:var(--accent);stroke:var(--card)"/>
+<circle cx="660.0" cy="155.0" r="5" class="caja" style="fill:var(--accent);stroke:var(--card)"/>
+<circle cx="722.5" cy="171.74682452694518" r="5" class="caja" style="fill:var(--accent);stroke:var(--card)"/>
+<path d="M551.7468245269451 217.5L768.2531754730549 217.5" class="ln ln-d" style="stroke:var(--warm);stroke-width:2"/>
+<circle cx="578.1682911615028" cy="185.50888174769318" r="5" class="caja" style="fill:var(--warm);stroke:var(--card)"/>
+<circle cx="660.0" cy="155.0" r="5" class="caja" style="fill:var(--warm);stroke:var(--card)"/>
+<circle cx="741.8317088384972" cy="185.50888174769318" r="5" class="caja" style="fill:var(--warm);stroke:var(--card)"/>
+<text x="660" y="100" class="t t-s" text-anchor="middle" style="fill:var(--accent)">azul: slerp, velocidad constante</text>
+<text x="660" y="118" class="t t-s" text-anchor="middle" style="fill:var(--warm)">rojo: la recta normalizada, pasos desiguales</text>
+<text x="660" y="424" class="t t-s t-mono" text-anchor="middle">slerp(q₀, q₁, t) = [sen((1−t)Ω) q₀ + sen(tΩ) q₁] / sen Ω</text>
+<text x="660" y="439" class="t t-s t-mono" text-anchor="middle">con cos Ω = q₀ · q₁; si q₀ · q₁ &lt; 0 se usa −q₁ (el arco corto)</text>
+</svg></div><figcaption><b>Cuaterniones.</b> A la izquierda, la regla <span class="math">ij = k</span>, <span class="math">jk = i</span>, <span class="math">ki = j</span>, la fórmula del cuaternión unitario y el giro <span class="math">p' = q\,p\,q^*</span>. A la derecha, la esfera de los cuaterniones unitarios vista como un círculo: el slerp (azul) avanza a pasos iguales sobre el arco; la recta normalizada (roja) los da desiguales. El punto opuesto <span class="math">-q_0</span> es la misma rotación que <span class="math">q_0</span>.</figcaption></figure><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Compón marcos, pasa de Euler a cuaternión, cae en el bloqueo de cardán y compara el slerp con SciPy</h3></div><p>Necesitas la carpeta <code>robotica</code> de la práctica del capítulo 1, con el entorno activado. Este script agrega una dependencia, SciPy, para <code>scipy.spatial.transform.Rotation</code>.</p><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>pip install scipy</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps"><li><span>Guarda este script como <code>marcos.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""marcos.py: poses, marcos y giros de la aspiradora con matrices homogéneas y cuaterniones (scipy).</span>
+<span class="ln"></span>
+<span class="ln">Uso:  python marcos.py</span>
+<span class="ln">Necesita:  pip install numpy scipy   (con el entorno de la carpeta robotica activado)</span>
+<span class="ln">"""</span>
+<span class="ln">import warnings</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln">from scipy.spatial.transform import Rotation as R, Slerp</span>
+<span class="ln"></span>
+<span class="ln">np.set_printoptions(precision=4, suppress=True)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def homogenea(rot, t):</span>
+<span class="ln">    """Matriz 4 x 4 a partir de una rotación (objeto Rotation) y una traslación (x, y, z)."""</span>
+<span class="ln">    T = np.eye(4)</span>
+<span class="ln">    T[:3, :3] = rot.as_matrix()</span>
+<span class="ln">    T[:3, 3] = t</span>
+<span class="ln">    return T</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># 1. La cadena de marcos map -&gt; base_link -&gt; laser ------------------------------------------</span>
+<span class="ln"># La aspiradora está en (2; 1) m mirando a 30 grados. El lidar está en su centro, 9 cm arriba del piso.</span>
+<span class="ln">T_map_base = homogenea(R.from_euler("z", 30, degrees=True), (2.0, 1.0, 0.0))</span>
+<span class="ln">T_base_laser = homogenea(R.identity(), (0.0, 0.0, 0.09))</span>
+<span class="ln">T_map_laser = T_map_base @ T_base_laser</span>
+<span class="ln">print("T_map_laser =\n", T_map_laser)</span>
+<span class="ln"></span>
+<span class="ln"># Un rayo del lidar: 40 grados a la izquierda del frente del robot, lectura de 0,85 m (el borde de la mesa).</span>
+<span class="ln">d, ang = 0.85, np.radians(40)</span>
+<span class="ln">p_laser = np.array([d * np.cos(ang), d * np.sin(ang), 0.0, 1.0])   # el impacto, visto desde el lidar</span>
+<span class="ln">p_base = T_base_laser @ p_laser</span>
+<span class="ln">p_map = T_map_laser @ p_laser</span>
+<span class="ln">print("impacto en el marco laser:     ", p_laser[:3])</span>
+<span class="ln">print("impacto en el marco base_link: ", p_base[:3])</span>
+<span class="ln">print("impacto en el marco map:       ", p_map[:3])</span>
+<span class="ln"># La vuelta: del mundo al sensor se usa la inversa (no hace falta calcular una inversa general).</span>
+<span class="ln">print("de vuelta al marco laser:      ", (np.linalg.inv(T_map_laser) @ p_map)[:3])</span>
+<span class="ln"></span>
+<span class="ln"># 2. Euler, matriz y cuaternión: tres nombres para la misma orientación ------------------------</span>
+<span class="ln">giro = R.from_euler("ZYX", [30, 20, 10], degrees=True)   # yaw 30, pitch 20, roll 10 (convención de ROS)</span>
+<span class="ln">print("\nmatriz de rotación:\n", giro.as_matrix())</span>
+<span class="ln">print("cuaternión (x, y, z, w):", giro.as_quat())</span>
+<span class="ln">print("vector de rotación (eje por ángulo, rad):", giro.as_rotvec(), "| ángulo:", np.degrees(np.linalg.norm(giro.as_rotvec())))</span>
+<span class="ln"></span>
+<span class="ln"># 3. El bloqueo de cardán: con pitch = 90 grados, yaw y roll hacen lo mismo ----------------------</span>
+<span class="ln">a = R.from_euler("ZYX", [40, 90, 10], degrees=True)</span>
+<span class="ln">b = R.from_euler("ZYX", [70, 90, 40], degrees=True)    # mismo yaw - roll = 30</span>
+<span class="ln">c = R.from_euler("ZYX", [10, 90, -20], degrees=True)    # también yaw - roll = 30</span>
+<span class="ln">print("\n¿(40, 90, 10), (70, 90, 40) y (10, 90, -20) son la misma orientación?",</span>
+<span class="ln">      np.allclose(a.as_matrix(), b.as_matrix()), np.allclose(a.as_matrix(), c.as_matrix()))</span>
+<span class="ln">with warnings.catch_warnings(record=True) as avisos:</span>
+<span class="ln">    warnings.simplefilter("always")</span>
+<span class="ln">    print("de vuelta a Euler:", a.as_euler("ZYX", degrees=True), "| aviso:", avisos[0].message if avisos else "ninguno")</span>
+<span class="ln">print("el cuaternión de las tres es el mismo:", a.as_quat(), b.as_quat(), c.as_quat())</span>
+<span class="ln"></span>
+<span class="ln"># 4. Rodrigues a mano contra scipy -------------------------------------------------------------</span>
+<span class="ln">eje = np.array([1.0, 2.0, 2.0]) / 3.0       # eje unitario</span>
+<span class="ln">theta = np.radians(50)</span>
+<span class="ln">K = np.array([[0, -eje[2], eje[1]], [eje[2], 0, -eje[0]], [-eje[1], eje[0], 0]])</span>
+<span class="ln">Rrod = np.eye(3) + np.sin(theta) * K + (1 - np.cos(theta)) * K @ K</span>
+<span class="ln">print("\nRodrigues = scipy:", np.allclose(Rrod, R.from_rotvec(theta * eje).as_matrix()))</span>
+<span class="ln"></span>
+<span class="ln"># 5. Componer cuaterniones y la interpolación esférica ----------------------------------------</span>
+<span class="ln">q1 = R.from_euler("z", 90, degrees=True)</span>
+<span class="ln">q2 = R.from_euler("x", 90, degrees=True)</span>
+<span class="ln">q12 = q1 * q2       # primero se aplica q2 y después q1: se lee de derecha a izquierda</span>
+<span class="ln">print("\nq1*q2 =", q12.as_quat(), "| q2*q1 =", (q2 * q1).as_quat(), "(no conmutan)")</span>
+<span class="ln">print("(1, 0, 0) con q1*q2:", q12.apply([1, 0, 0]), " con q2*q1:", (q2 * q1).apply([1, 0, 0]))</span>
+<span class="ln"></span>
+<span class="ln">inicio = R.from_euler("ZYX", [0, 0, 0], degrees=True)</span>
+<span class="ln">fin = R.from_euler("ZYX", [90, 80, 90], degrees=True)</span>
+<span class="ln">slerp = Slerp([0, 1], R.concatenate([inicio, fin]))</span>
+<span class="ln">total = np.degrees((inicio.inv() * fin).magnitude())</span>
+<span class="ln">print(f"giro total entre inicio y fin: {total:.1f} grados; a velocidad constante, cada cuarto debería ser {total / 4:.1f}")</span>
+<span class="ln">previo_s = previo_e = inicio</span>
+<span class="ln">for t in (0.25, 0.5, 0.75, 1.0):</span>
+<span class="ln">    s = slerp(t)                                           # interpolación esférica</span>
+<span class="ln">    e = R.from_euler("ZYX", [90 * t, 80 * t, 90 * t], degrees=True)   # interpolar los tres ángulos por separado</span>
+<span class="ln">    print(f"t={t}: slerp avanza {np.degrees((previo_s.inv() * s).magnitude()):5.1f} grados | Euler avanza {np.degrees((previo_e.inv() * e).magnitude()):5.1f} grados")</span>
+<span class="ln">    previo_s, previo_e = s, e</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 81 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo (si la consola muestra mal las tildes en Windows, escribe antes <code>$env:PYTHONIOENCODING = "utf-8"</code>):</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python marcos.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>from_euler("ZYX", [40, 90, 10], degrees=True)</code> por <code>[40, 89, 10]</code> y vuelve a ejecutar la sección 3: la matriz ya no coincide exactamente con la de las otras ternas. Después cambia <code>"ZYX"</code> por <code>"zyx"</code> (minúsculas son giros <b>extrínsecos</b>, sobre ejes fijos) y mira que cambia la matriz de <code>giro</code>.</span></li></ol><p><b>Qué observar:</b> el impacto del lidar sale en <code>map</code> como <code>[2.2907 1.7987 0.09]</code>, el mismo (2,291; 1,799) del dibujo, y al volver con la inversa recupera <code>[0.6511 0.5464 0. ]</code>. El cuaternión de la pose (30°, 20°, 10°) es <code>[0.0381 0.1893 0.2393 0.9515]</code> en el orden (x, y, z, w), el mismo que usa ROS. Las tres ternas con cabeceo de 90° dan la <b>misma matriz</b> y el <b>mismo cuaternión</b> (<code>[-0.183  0.683  0.183  0.683]</code> las tres), y al pasar de vuelta a Euler SciPy avisa «Gimbal lock detected» y devuelve <code>[30. 90. 0.]</code>, con el alabeo en cero: de las tres solo conserva la diferencia. Rodrigues a mano coincide con SciPy. <code>q1*q2</code> y <code>q2*q1</code> dan cuaterniones distintos (<code>[0.5 0.5 0.5 0.5]</code> y <code>[0.5 -0.5 0.5 0.5]</code>): los giros no conmutan. Y el slerp avanza <code>22.6</code> grados por cuarto, mientras Euler avanza <code>34.9</code>, <code>29.8</code>, <code>24.9</code> y <code>21.1</code>.</p></div></section>
+<section><h2>Qué representación usa el robot y por qué: la orientación en el controlador, en el filtro y en ROS</h2><div class="prose"><p>No hay una representación mejor: cada una gana en un trabajo.</p><ul><li><b>Una sola guiñada <span class="math">\theta</span>.</b> La aspiradora gira sobre un plano, así que su orientación es <b>un ángulo</b>. Para el controlador del <a href="07-control.html">capítulo 7</a> es perfecto: el error es <span class="math">\theta_{meta} - \theta</span>, que se <b>normaliza</b> a <span class="math">(-\pi, \pi]</span> para no girar 350° cuando bastan −10°. Sin singularidad y sin cuaterniones.</li><li><b>Matrices</b> para <b>transformar puntos</b>: es lo que hace el lidar al llevar sus lecturas al marco del mapa, y lo que multiplica cada nodo de la cadena de marcos.</li><li><b>Cuaterniones</b> para <b>guardar y propagar la orientación en 3D</b>: un filtro que integra el giróscopo de una IMU (capítulo 6) actualiza un cuaternión sin singularidad; no hay riesgo de bloqueo y la renormalización es barata. Es también lo que viaja en los mensajes de ROS: <code>geometry_msgs/msg/Pose</code> lleva una posición <span class="math">(x, y, z)</span> y un cuaternión <span class="math">(x, y, z, w)</span>, y <code>tf2</code> transforma con cuaterniones. Un detalle: en ROS y en SciPy el escalar <span class="math">w</span> va <b>al final</b>; en otras bibliotecas va al principio.</li><li><b>Ángulos de Euler</b> para <b>que una persona lo lea</b>: un tablero que muestra «guiñada 30°» es más claro que <span class="math">(0{,}95;\ 0{,}04;\ 0{,}19;\ 0{,}24)</span>. Se convierten al leer, nunca se guardan.</li><li><b>Vector de rotación (eje por ángulo)</b> para velocidades angulares, para el error de orientación en los filtros (se corrige con un vector de tres números, sin restricción) y para la pose de un objeto que devuelve la visión.</li></ul><p>Resumido en una tabla, así se comparan las cuatro formas de guardar una orientación 3D:</p></div><figure class="fig fig-comparacion" id="02-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="Comparación de cuatro representaciones de una orientación en 3D: matriz de rotación (9 números, sin singularidades, compone multiplicando, no se interpola directamente), ángulos de Euler (3 números, legibles, con singularidad de bloqueo de cardán, compone mal), eje y ángulo o vector de rotación (3 números, singular en el giro cero para el eje, compone mal) y cuaternión unitario (4 números, sin singularidades, compone con el producto y se interpola con slerp)." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a02d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a02d6-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a02d6-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">CUATRO FORMAS DE GUARDAR UNA ORIENTACIÓN</text>
+<text x="220.0" y="66" class="t t-s t-b" text-anchor="middle">Números</text>
+<text x="355.0" y="66" class="t t-s t-b" text-anchor="middle">Singularidades</text>
+<text x="520.0" y="66" class="t t-s t-b" text-anchor="middle">Componer dos giros</text>
+<text x="665.0" y="66" class="t t-s t-b" text-anchor="middle">Interpolar</text>
+<text x="805.0" y="66" class="t t-s t-b" text-anchor="middle">Dónde se usa</text>
+<rect x="20" y="82" width="144" height="62" rx="6" class="c-red" />
+<text x="92.0" y="118" class="t t-s t-b" text-anchor="middle">Matriz de rotación</text>
+<rect x="170" y="82" width="94" height="62" rx="6" class="caja" />
+<text x="217.0" y="118" class="t t-s" text-anchor="middle">9 (6 sobran)</text>
+<rect x="270" y="82" width="164" height="62" rx="6" class="caja" />
+<text x="352.0" y="118" class="t t-s" text-anchor="middle">ninguna</text>
+<rect x="440" y="82" width="154" height="62" rx="6" class="caja" />
+<text x="517.0" y="110" class="t t-s" text-anchor="middle">R₂ R₁</text>
+<text x="517.0" y="127" class="t t-s" text-anchor="middle">(27 multiplicaciones)</text>
+<rect x="600" y="82" width="124" height="62" rx="6" class="caja" />
+<text x="662.0" y="118" class="t t-s" text-anchor="middle">no directa</text>
+<rect x="730" y="82" width="144" height="62" rx="6" class="caja" />
+<text x="802.0" y="110" class="t t-s" text-anchor="middle">transformar puntos,</text>
+<text x="802.0" y="127" class="t t-s" text-anchor="middle">tf</text>
+<rect x="20" y="156" width="144" height="62" rx="6" class="c-fis" />
+<text x="92.0" y="192" class="t t-s t-b" text-anchor="middle">Ángulos de Euler</text>
+<rect x="170" y="156" width="94" height="62" rx="6" class="caja" />
+<text x="217.0" y="192" class="t t-s" text-anchor="middle">3</text>
+<rect x="270" y="156" width="164" height="62" rx="6" class="caja" />
+<text x="352.0" y="184" class="t t-s" text-anchor="middle">bloqueo de</text>
+<text x="352.0" y="201" class="t t-s" text-anchor="middle">cardán</text>
+<rect x="440" y="156" width="154" height="62" rx="6" class="caja" />
+<text x="517.0" y="184" class="t t-s" text-anchor="middle">difícil: pasar</text>
+<text x="517.0" y="201" class="t t-s" text-anchor="middle">por matriz</text>
+<rect x="600" y="156" width="124" height="62" rx="6" class="caja" />
+<text x="662.0" y="184" class="t t-s" text-anchor="middle">mal</text>
+<text x="662.0" y="201" class="t t-s" text-anchor="middle">(camino raro)</text>
+<rect x="730" y="156" width="144" height="62" rx="6" class="caja" />
+<text x="802.0" y="184" class="t t-s" text-anchor="middle">lo que lee la</text>
+<text x="802.0" y="201" class="t t-s" text-anchor="middle">persona; yaw</text>
+<rect x="20" y="230" width="144" height="62" rx="6" class="c-enl" />
+<text x="92.0" y="266" class="t t-s t-b" text-anchor="middle">Eje y ángulo</text>
+<rect x="170" y="230" width="94" height="62" rx="6" class="caja" />
+<text x="217.0" y="266" class="t t-s" text-anchor="middle">3 o 4</text>
+<rect x="270" y="230" width="164" height="62" rx="6" class="caja" />
+<text x="352.0" y="258" class="t t-s" text-anchor="middle">ángulo 0: eje</text>
+<text x="352.0" y="275" class="t t-s" text-anchor="middle">indefinido</text>
+<rect x="440" y="230" width="154" height="62" rx="6" class="caja" />
+<text x="517.0" y="266" class="t t-s" text-anchor="middle">difícil</text>
+<rect x="600" y="230" width="124" height="62" rx="6" class="caja" />
+<text x="662.0" y="266" class="t t-s" text-anchor="middle">mal</text>
+<rect x="730" y="230" width="144" height="62" rx="6" class="caja" />
+<text x="802.0" y="258" class="t t-s" text-anchor="middle">velocidad angular,</text>
+<text x="802.0" y="275" class="t t-s" text-anchor="middle">Rodrigues</text>
+<rect x="20" y="304" width="144" height="62" rx="6" class="c-tra" />
+<text x="92.0" y="340" class="t t-s t-b" text-anchor="middle">Cuaternión unitario</text>
+<rect x="170" y="304" width="94" height="62" rx="6" class="caja" />
+<text x="217.0" y="340" class="t t-s" text-anchor="middle">4 (norma 1)</text>
+<rect x="270" y="304" width="164" height="62" rx="6" class="caja" />
+<text x="352.0" y="332" class="t t-s" text-anchor="middle">ninguna</text>
+<text x="352.0" y="349" class="t t-s" text-anchor="middle">(q y −q igual)</text>
+<rect x="440" y="304" width="154" height="62" rx="6" class="caja" />
+<text x="517.0" y="332" class="t t-s" text-anchor="middle">q₂ q₁</text>
+<text x="517.0" y="349" class="t t-s" text-anchor="middle">(16 multiplicaciones)</text>
+<rect x="600" y="304" width="124" height="62" rx="6" class="caja" />
+<text x="662.0" y="340" class="t t-s" text-anchor="middle">slerp</text>
+<rect x="730" y="304" width="144" height="62" rx="6" class="caja" />
+<text x="802.0" y="332" class="t t-s" text-anchor="middle">mensajes de ROS,</text>
+<text x="802.0" y="349" class="t t-s" text-anchor="middle">filtros</text>
+<text x="450" y="392" class="t t-s t-m" text-anchor="middle">El robot guarda cuaterniones; la persona lee ángulos de Euler; los puntos se transforman con matrices.</text>
+</svg></div><figcaption><b>Cuatro formas de guardar una orientación.</b> Matriz de rotación, ángulos de Euler, eje y ángulo, y cuaternión unitario, comparados por cuántos números usan, sus singularidades, cómo se componen dos giros (la matriz pide 27 multiplicaciones; el cuaternión, 16), si se interpolan bien y dónde se usan. Léela por filas: cada fila es una representación y cada columna, una pregunta.</figcaption></figure><div class="prose"><p>Una regla de oro: <b>internamente cuaterniones o matrices, en las orillas Euler</b>, y un solo lugar donde se convierte. La mayoría de los errores de orientación en robots reales son confusiones de convención (el orden de los ejes, el escalar <span class="math">w</span> al principio o al final, grados o radianes), no errores de matemática.</p></div></section>
+<section><h2>El árbol de transformaciones: mundo, base, robot, sensor</h2><div class="analogia"><b>Imagínalo así</b><p>Una familia tiene un árbol genealógico: cada persona conoce a su padre o madre, y para saber cómo se relacionan dos primos subes hasta el abuelo y bajas. Un robot tiene un árbol de marcos: cada marco sabe cómo se relaciona con su marco padre, y para saber dónde está el lidar respecto del mapa recorres el árbol multiplicando.</p></div><div class="prose"><p>Un robot real tiene muchos marcos: el mundo, el cuerpo, cada sensor, cada articulación. Guardar la transformación entre todos los pares sería un desastre, así que se guardan solo las de un <b>árbol</b>: cada marco tiene un único padre, y la transformación entre dos marcos cualesquiera sale de recorrer el árbol hacia arriba y hacia abajo, multiplicando una transformación por cada arista y usando la inversa al subir. Así lo hace <code>tf2</code> en ROS. Los marcos de la aspiradora son cuatro, con nombres estándar (REP 105):</p><ul><li><code>map</code>: el mundo, fijo; la esquina de la casa.</li><li><code>odom</code>: el origen de la odometría. El robot arranca en él y su posición en este marco es continua (sin saltos) pero acumula error.</li><li><code>base_link</code>: el cuerpo de la aspiradora, con el origen en su centro.</li><li><code>laser</code>: el lidar. Está en el centro del robot, 9 cm arriba del piso: la transformación <code>base_link → laser</code> es una <b>traslación fija</b> de <span class="math">(0;\ 0;\ 0{,}09)</span> m y no gira.</li></ul><p>¿Por qué hay un marco <code>odom</code> entre el mapa y el cuerpo? Porque cada una de las dos fuentes de posición tiene un defecto distinto. La <b>odometría</b> (<a href="03-cinematica-directa.html">capítulo 3</a>) es suave pero deriva. La <b>localización</b> (<a href="08-filtro-de-kalman.html">capítulos 8 y 9</a>) no deriva pero llega a saltos, cuando el filtro corrige. Para que ninguna rompa a la otra, la odometría publica <code>odom → base_link</code> (continua) y la localización publica <b><code>map → odom</code></b>: la corrección que acumula la odometría. Para saber dónde está el robot en el mapa se multiplican las dos, <span class="math">T_{map,base} = T_{map,odom}\,T_{odom,base}</span>, y la corrección absorbe de golpe el error que la odometría acumuló.</p><p>El marco <code>laser</code> cuelga de <code>base_link</code> con una transformación que <b>no cambia</b>: se publica una sola vez como estática. El punto del lidar de la sección 2 viaja así: <span class="math">(0{,}651;\ 0{,}546;\ 0)</span> en <code>laser</code>, el mismo en <code>base_link</code> con <span class="math">z = 0{,}09</span>, y con las dos transformaciones de arriba, <span class="math">(2{,}291;\ 1{,}799;\ 0{,}09)</span> en <code>map</code>.</p></div><figure class="fig fig-esquema" id="02-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:760px" role="img" aria-label="El árbol de transformaciones de la aspiradora: map, odom, base_link y laser. La transformación map a odom la publica la localización y puede saltar; odom a base_link la publica la odometría a 20 hertz y es continua pero acumula error; base_link a laser es fija, de 0,09 metros hacia arriba. A la derecha, el recorrido de un punto del lidar de laser hasta map con la pose de ejemplo (2; 1; 30 grados): (0,651; 0,546) en laser, (2,291; 1,799) en map." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a02d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a02d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a02d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a02d5-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL ÁRBOL DE TRANSFORMACIONES: MUNDO, BASE, ROBOT, SENSOR</text>
+<rect x="40" y="60" width="190" height="56" rx="6" class="c-tra" />
+<text x="135" y="84" class="t t-b t-mono" text-anchor="middle">map</text>
+<text x="135" y="103" class="t t-s" text-anchor="middle">el mundo: fijo, la esquina de la casa</text>
+<path d="M135 117L135 159" class="ln" marker-end="url(#a02d5-m)" style="stroke-width:2.5"/>
+<rect x="40" y="160" width="190" height="56" rx="6" class="c-red" />
+<text x="135" y="184" class="t t-b t-mono" text-anchor="middle">odom</text>
+<text x="135" y="203" class="t t-s" text-anchor="middle">el origen de la odometría</text>
+<path d="M135 217L135 259" class="ln" marker-end="url(#a02d5-m)" style="stroke-width:2.5"/>
+<rect x="40" y="260" width="190" height="56" rx="6" class="c-enl" />
+<text x="135" y="284" class="t t-b t-mono" text-anchor="middle">base_link</text>
+<text x="135" y="303" class="t t-s" text-anchor="middle">el cuerpo de la aspiradora</text>
+<path d="M135 317L135 359" class="ln" marker-end="url(#a02d5-m)" style="stroke-width:2.5"/>
+<rect x="40" y="360" width="190" height="56" rx="6" class="c-fis" />
+<text x="135" y="384" class="t t-b t-mono" text-anchor="middle">laser</text>
+<text x="135" y="403" class="t t-s" text-anchor="middle">el lidar, 9 cm arriba</text>
+<text x="246" y="137" class="t t-s t-b t-mono" text-anchor="start">map → odom</text>
+<text x="246" y="153" class="t t-s" text-anchor="start">la publica la localización (AMCL)</text>
+<text x="246" y="169" class="t t-s t-m" text-anchor="start">salta cuando corrige; cada tanto</text>
+<text x="246" y="237" class="t t-s t-b t-mono" text-anchor="start">odom → base_link</text>
+<text x="246" y="253" class="t t-s" text-anchor="start">la publica la odometría, 20 Hz</text>
+<text x="246" y="269" class="t t-s t-m" text-anchor="start">continua, pero acumula error</text>
+<text x="246" y="337" class="t t-s t-b t-mono" text-anchor="start">base_link → laser</text>
+<text x="246" y="353" class="t t-s" text-anchor="start">estática: (0; 0; 0,09) m, sin giro</text>
+<text x="246" y="369" class="t t-s t-m" text-anchor="start">no cambia nunca</text>
+<rect x="500" y="44" width="380" height="400" rx="6" class="caja" />
+<text x="690" y="72" class="t t-b" text-anchor="middle">Un punto del lidar, de laser a map</text>
+<text x="690" y="94" class="t t-s t-m" text-anchor="middle">pose (2; 1; 30°); rayo a 40°, lectura de 0,85 m</text>
+<rect x="530" y="120" width="320" height="50" rx="6" class="c-fis" />
+<text x="690" y="141" class="t t-b t-mono" text-anchor="middle">laser</text>
+<text x="690" y="159" class="t t-s" text-anchor="middle">(0,651; 0,546; 0)</text>
+<path d="M690 171L690 197" class="ln" marker-end="url(#a02d5-m)" style="stroke-width:2.5"/>
+<rect x="530" y="198" width="320" height="50" rx="6" class="c-enl" />
+<text x="690" y="219" class="t t-b t-mono" text-anchor="middle">base_link</text>
+<text x="690" y="237" class="t t-s" text-anchor="middle">(0,651; 0,546; 0,09)</text>
+<path d="M690 249L690 275" class="ln" marker-end="url(#a02d5-m)" style="stroke-width:2.5"/>
+<rect x="530" y="276" width="320" height="50" rx="6" class="c-red" />
+<text x="690" y="297" class="t t-b t-mono" text-anchor="middle">odom</text>
+<text x="690" y="315" class="t t-s" text-anchor="middle">(igual, si no ha habido deriva)</text>
+<path d="M690 327L690 353" class="ln" marker-end="url(#a02d5-m)" style="stroke-width:2.5"/>
+<rect x="530" y="354" width="320" height="50" rx="6" class="c-tra" />
+<text x="690" y="375" class="t t-b t-mono" text-anchor="middle">map</text>
+<text x="690" y="393" class="t t-s" text-anchor="middle">(2,291; 1,799; 0,09)</text>
+<text x="690" y="436" class="t t-s t-m" text-anchor="middle">se multiplica por las transformaciones, de derecha a izquierda</text>
+<text x="450" y="466" class="t t-s t-m" text-anchor="middle">Ver el punto desde otro marco es multiplicar por una transformación; ir y volver, por su inversa.</text>
+</svg></div><figcaption><b>El árbol de marcos de la aspiradora.</b> <code>map → odom</code> (la publica la localización, por ejemplo AMCL, <i>Adaptive Monte Carlo Localization</i>, localización adaptativa de Monte Carlo con un filtro de partículas, y salta), <code>odom → base_link</code> (la publica la odometría a 20 Hz, continua), <code>base_link → laser</code> (estática, 0,09 m). A la derecha, el recorrido de un punto del lidar de <code>laser</code> a <code>map</code> con la pose (2; 1; 30°).</figcaption></figure><div class="lab" id="02-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Cadena de marcos: mueve la aspiradora y su lidar y mira cómo cambia un punto visto desde cada marco</h3></div><p class="hint">Mueve la aspiradora con los controles o arrastrándola sobre la casa, y cambia el ángulo del rayo del lidar: el punto verde es el impacto real y el naranja es dónde lo coloca el robot con su cadena de marcos. Con el error de la odometría en 0,20 m y 10° (los valores iniciales) los dos puntos no coinciden: la odometría arrastra el error y el robot coloca la pared mal. Marca «La localización publica map → odom»: esa transformación absorbe el error y el punto naranja cae sobre el verde. Pulsa «Sin errores» para ver la cadena exacta; la lectura escribe el punto en los cuatro marcos.</p><style>
+[id="02-lab-2"] #r2l2-c{width:100%;max-width:640px;height:auto;aspect-ratio:4/3;border:1px solid var(--line)}
+[id="02-lab-2"] .r2l2-nota{font:500 .8rem var(--f-display);color:var(--muted)}
+</style>
+<div class="ctls">
+  <label class="ctl">Aspiradora real · x <output id="r2l2-x-o">1,00 m</output><input id="r2l2-x" type="range" min="0.3" max="7.7" step="0.05" value="1" aria-label="Posición x de la aspiradora en el mapa, en metros"></label>
+  <label class="ctl">Aspiradora real · y <output id="r2l2-y-o">0,90 m</output><input id="r2l2-y" type="range" min="0.3" max="5.7" step="0.05" value="0.9" aria-label="Posición y de la aspiradora en el mapa, en metros"></label>
+  <label class="ctl">Aspiradora real · rumbo θ <output id="r2l2-t-o">20°</output><input id="r2l2-t" type="range" min="-180" max="180" step="5" value="20" aria-label="Rumbo de la aspiradora en grados"></label>
+  <label class="ctl">Rayo del lidar (desde el frente) <output id="r2l2-a-o">10°</output><input id="r2l2-a" type="range" min="0" max="359" step="1" value="10" aria-label="Ángulo del rayo del lidar respecto del frente del robot, en grados"></label>
+</div>
+<div class="ctls">
+  <label class="ctl">Error de la odometría · x <output id="r2l2-dx-o">0,20 m</output><input id="r2l2-dx" type="range" min="-0.6" max="0.6" step="0.05" value="0.2" aria-label="Error acumulado de la odometría en x, en metros"></label>
+  <label class="ctl">Error de la odometría · y <output id="r2l2-dy-o">0,00 m</output><input id="r2l2-dy" type="range" min="-0.6" max="0.6" step="0.05" value="0" aria-label="Error acumulado de la odometría en y, en metros"></label>
+  <label class="ctl">Error de la odometría · θ <output id="r2l2-dt-o">10°</output><input id="r2l2-dt" type="range" min="-30" max="30" step="1" value="10" aria-label="Error acumulado de la odometría en el rumbo, en grados"></label>
+</div>
+<div class="opciones">
+  <label><span><input type="checkbox" id="r2l2-corr"> La localización publica map → odom (corrige el error)</span></label>
+</div>
+<div class="btns"><button type="button" id="r2l2-base">Poner la aspiradora en la base</button><button type="button" id="r2l2-cero">Sin errores</button></div>
+<canvas id="r2l2-c" width="640" height="480" role="img" aria-label="La casa del curso con la aspiradora real en azul, la aspiradora que cree la odometría en naranja, los ejes de los marcos map, odom y base_link, el rayo del lidar y el punto donde da, real y estimado"></canvas>
+<span class="r2l2-nota">Azul: lo que de verdad pasa. Naranja: lo que el robot cree al componer sus marcos. Con «Sin errores», o con la corrección de map → odom, coinciden.</span>
+<div class="readout texto" id="r2l2-out" aria-live="polite"><span>Cargando…</span></div></div><div class="caso"><b>Un caso real</b><p><b>El mapa que se corre.</b> Un operador de robots de bodega de la región notó que, cada tanto, la capa de colores del mapa en el tablero de la flota «se corría» unos centímetros para un robot y volvía. No era un error: la localización de ese robot corregía su posición contra las paredes y publicaba una nueva transformación <code>map → odom</code>, mientras la odometría seguía suave. Los operarios veían el salto; el robot, no. El equipo lo resolvió separando lo que va a un tablero (la pose en <code>map</code>, con saltos) de lo que alimenta el control de las ruedas (la pose en <code>odom</code>, continua): un controlador que siguiera la pose del mapa daría un tirón cada vez que el filtro corrige.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> <code>tf2</code> mantiene el árbol de marcos de cualquier robot con ROS 2 y responde «¿dónde está el marco <span class="math">A</span> respecto de <span class="math">B</span> en el instante <span class="math">t</span>?» con interpolación en el tiempo. Los mensajes de pose, de odometría y de IMU llevan cuaterniones; los comandos <code>ros2 run tf2_tools view_frames</code> y RViz dibujan el árbol (capítulo 12). Los motores de juego y de gráficos (Unity, Unreal) guardan la orientación de cada objeto como cuaternión por las mismas razones, y las bibliotecas de visión devuelven el vector de rotación de la pose de un tablero de calibración. Cada vez que un robot «sabe» dónde está su sensor, está multiplicando matrices por el árbol.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Toda pose es una transformación entre marcos, y las transformaciones se componen multiplicando. En el plano, una pose son tres números <span class="math">(x, y, \theta)</span> y una matriz homogénea de 3 × 3; en 3D, la orientación admite varias formas. Los ángulos de Euler son legibles pero se bloquean: con cabeceo de 90° la matriz solo depende de <span class="math">\phi - \psi</span>. El eje y el ángulo se convierten en matriz con Rodrigues, <span class="math">R = I + \sin\theta\,[k]_\times + (1-\cos\theta)[k]_\times^2</span>. El cuaternión unitario <span class="math">(\cos\frac{\theta}{2},\ \sin\frac{\theta}{2}\,n)</span> es Rodrigues empaquetado: no se traba, se compone con un producto y se interpola con slerp. El robot guarda cuaterniones, la persona lee Euler, y la cadena <code>map → odom → base_link → laser</code> lleva un punto del sensor al mundo multiplicando una transformación por arista.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>La aspiradora está en <span class="math">(2;\ 1)</span> m con <span class="math">\theta = 90°</span>. ¿Dónde queda en el mapa el punto <span class="math">(0{,}5;\ 0)</span> del marco del robot?</summary><p><span class="math">R(90°)\,(0{,}5, 0)^T = (0;\ 0{,}5)</span>, y sumando la posición: <span class="math">(2;\ 1{,}5)</span>. Medio metro al frente de una aspiradora que mira a +y es medio metro más arriba.</p></details><details><summary>¿Por qué no se invierte una matriz homogénea con una inversión general?</summary><p>Porque <span class="math">R^{-1} = R^T</span>, y la inversa es <span class="math">\begin{pmatrix} R^T &amp; -R^T t \\ 0 &amp; 1 \end{pmatrix}</span>: más barata y exacta.</p></details><details><summary>Con cabeceo de 90°, ¿qué orientación dan guiñada 20° con alabeo −10° y guiñada 50° con alabeo 20°?</summary><p>La misma: <span class="math">\psi - \phi</span> vale 30° en las dos. Es el bloqueo de cardán: el cabeceo de 90° deja solo esa diferencia.</p></details><details><summary>Un cuaternión unitario representa un giro de 90° alrededor de <span class="math">z</span>. ¿Cuánto vale?</summary><p><span class="math">(\cos 45°,\ 0,\ 0,\ \sin 45°) = (0{,}707;\ 0;\ 0;\ 0{,}707)</span> en orden <span class="math">(w, x, y, z)</span>.</p></details><details><summary>¿Por qué <span class="math">q</span> y <span class="math">-q</span> representan la misma rotación?</summary><p>Porque <span class="math">(-q)\,p\,(-q)^* = q\,p\,q^*</span>: el signo se cancela. Sumar 360° al ángulo cambia el signo de <span class="math">q</span> (<span class="math">\cos\frac{360°}{2} = -1</span>) y no cambia el giro.</p></details><details><summary>¿Qué publica <code>map → odom</code> y por qué <code>odom → base_link</code> no se corrige con saltos?</summary><p><code>map → odom</code> la publica la localización y absorbe la deriva; <code>odom → base_link</code> es continua para que el control de las ruedas no reciba tirones, aunque acumule error.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué diferencia hay entre una rotación intrínseca y una extrínseca, y cómo se relacionan las convenciones ZYX y XYZ?<small>Pista: busca «intrinsic vs extrinsic rotations Euler angles».</small></li><li>¿Qué son los grupos SO(3) y SE(3) y por qué se dice que las rotaciones forman un grupo?<small>Pista: busca «SO(3) SE(3) rigid body transformations».</small></li><li>¿Qué es el error de normalización de un cuaternión y cómo se corrige tras integrar un giróscopo?<small>Pista: busca «quaternion drift renormalization».</small></li><li>¿Cómo se propone y quién aprueba una REP de ROS?<small>Pista: busca «REP 1 ROS Enhancement Proposal process».</small></li><li>¿Qué son los cuaterniones duales y para qué se usan además de las rotaciones?<small>Pista: busca «dual quaternions rigid transformation».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://hades.mech.northwestern.edu/index.php/Modern_Robotics" target="_blank" rel="noopener">Lynch y Park, <i>Modern Robotics</i> (2017), cap. 3, «Rigid-Body Motions» <small>rotaciones, el grupo SO(3) y el vector de rotación, gratis</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Slerp" target="_blank" rel="noopener">Slerp, en Wikipedia <small>la interpolación esférica; el artículo original es Shoemake, «Animating Rotation with Quaternion Curves», SIGGRAPH 1985, en inglés</small></a><a class="vid" href="https://www.ros.org/reps/rep-0103.html" target="_blank" rel="noopener">REP 103: unidades y convenciones de coordenadas de ROS <small>x adelante, y a la izquierda, z arriba</small></a><a class="vid" href="https://www.ros.org/reps/rep-0105.html" target="_blank" rel="noopener">REP 105: marcos de referencia de un robot móvil <small>map, odom, base_link</small></a><a class="vid" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.transform.Rotation.html" target="_blank" rel="noopener">Documentación de la clase Rotation de SciPy <small>todas las conversiones de la práctica</small></a><a class="vid" href="https://eater.net/quaternions" target="_blank" rel="noopener">Visualizing quaternions, de 3Blue1Brown y Ben Eater <small>explicación interactiva, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function () {
+  const raiz = document.querySelector('[id="02-lab-1"]');
+  function $(id) { return raiz.querySelector('#r2l1-' + id); }
+    function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); const r = s.join(','); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + r; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  const GRAD = 180 / Math.PI, RAD = Math.PI / 180;
+
+  // ---------- Colores del sitio (claro y oscuro) y redibujo al cambiar de tema ----------
+  function colores(raiz) {
+    const s = getComputedStyle(raiz), g = function (n, d) { return s.getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1a1a1a'), muted: g('--muted', '#666'), line: g('--line', '#ccc'), card: g('--card', '#fff'),
+      paper: g('--paper', '#f6f4ee'), accent: g('--accent', '#2a6fdb'), soft: g('--accent-soft', '#dbe8fb'),
+      good: g('--good', '#1a8a5a'), warm: g('--warm', '#d9822b'), mono: g('--f-mono', 'monospace'), display: g('--f-display', 'sans-serif') };
+  }
+  function alCambiarTema(cb) {
+    try { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', cb); } catch (e) {}
+    try { new MutationObserver(cb).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] }); } catch (e) {}
+  }
+
+  // ---------- Rotaciones en 3D: matriz, ángulos de Euler (guiñada-cabeceo-alabeo, ZYX como en ROS) y cuaterniones ----------
+  // Un cuaternión es [w, x, y, z]. La matriz es 3 x 3 en filas. Convención REP 103: x al frente, y a la izquierda, z arriba.
+  function matEuler(yaw, pitch, roll) {
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch), cr = Math.cos(roll), sr = Math.sin(roll);
+    return [[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+            [-sp, cp * sr, cp * cr]];
+  }
+  function cuatEuler(yaw, pitch, roll) {
+    const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2), cr = Math.cos(roll / 2), sr = Math.sin(roll / 2);
+    return [cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy, cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy];
+  }
+  function eulerCuat(q) {
+    const w = q[0], x = q[1], y = q[2], z = q[3];
+    const sp = Math.max(-1, Math.min(1, 2 * (w * y - z * x)));
+    return { yaw: Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)), pitch: Math.asin(sp), roll: Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) };
+  }
+  function matCuat(q) {
+    const w = q[0], x = q[1], y = q[2], z = q[3];
+    return [[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+            [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+            [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]];
+  }
+  function cuatMul(a, b) {       // producto de Hamilton: primero b, después a (se lee de derecha a izquierda)
+    return [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+            a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
+  }
+  function cuatNorm(q) { const n = Math.hypot(q[0], q[1], q[2], q[3]); return [q[0] / n, q[1] / n, q[2] / n, q[3] / n]; }
+  function cuatEje(ex, ey, ez, ang) { const s = Math.sin(ang / 2); return [Math.cos(ang / 2), ex * s, ey * s, ez * s]; }
+  function cuatAngulo(a, b) {     // ángulo del giro más corto que lleva a a b, en radianes
+    const d = Math.min(1, Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]));
+    return 2 * Math.acos(d);
+  }
+  function slerp(a, b, t) {
+    let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = 1;
+    if (d < 0) { d = -d; s = -1; }                       // q y −q son el mismo giro: se toma el camino corto
+    if (d > 0.9995) return cuatNorm(a.map(function (v, i) { return v + t * (s * b[i] - v); }));
+    const om = Math.acos(d), so = Math.sin(om), k0 = Math.sin((1 - t) * om) / so, k1 = s * Math.sin(t * om) / so;
+    return a.map(function (v, i) { return k0 * v + k1 * b[i]; });
+  }
+  function aplicar(m, v) { return [m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2], m[1][0] * v[0] + m[1][1] * v[1] + m[1][2] * v[2], m[2][0] * v[0] + m[2][1] * v[1] + m[2][2] * v[2]]; }
+
+
+  const cv = $('c'), cx = cv.getContext('2d'), W = cv.width, H = cv.height, ESC = 118;
+  // El avión (x al frente, y a la izquierda, z arriba), como cajas [x0,x1,y0,y1,z0,z1] y su color
+  const CAJAS = [
+    { b: [-1.0, 1.2, -0.22, 0.22, -0.18, 0.18], c: 'accent' },
+    { b: [-0.25, 0.45, -1.1, 1.1, -0.04, 0.04], c: 'warm' },
+    { b: [-1.0, -0.65, -0.5, 0.5, -0.03, 0.03], c: 'warm' },
+    { b: [-1.0, -0.65, -0.03, 0.03, 0.0, 0.5], c: 'warm' }
+  ];
+  const NARIZ = [1.2, 0, 0];
+  let q = cuatEuler(30 * RAD, 20 * RAD, 0);   // orientación actual (en los modos euler e interp se recalcula de los controles)
+  let qc = q.slice();                          // la que se mueve con botones en el modo cuaternión
+
+  function modo() { return $('modo').value; }
+  function angulos() { return { yaw: +$('y').value * RAD, pitch: +$('p').value * RAD, roll: +$('r').value * RAD }; }
+  function qDeModo() {
+    const a = angulos();
+    if (modo() === 'euler') return cuatEuler(a.yaw, a.pitch, a.roll);
+    if (modo() === 'cuat') return qc;
+    const t = +$('t').value, q0 = cuatEuler(0, 0, 0), q1 = cuatEuler(a.yaw, a.pitch, a.roll);
+    return $('sl').checked ? slerp(q0, q1, t) : cuatEuler(a.yaw * t, a.pitch * t, a.roll * t);
+  }
+  // cámara ortogonal: azimut elegido, elevación 22°
+  function camara() {
+    const az = +$('az').value * RAD, el = 22 * RAD;
+    return { c: [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)],
+             r: [-Math.sin(az), Math.cos(az), 0], u: [-Math.sin(el) * Math.cos(az), -Math.sin(el) * Math.sin(az), Math.cos(el)] };
+  }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function pant(p, cam) { return [W / 2 + ESC * dot(p, cam.r), H / 2 + 12 - ESC * dot(p, cam.u)]; }
+  function linea(a, b, cam, color, ancho, dash, rot) {
+    const A = rot ? aplicar(rot, a) : a, B = rot ? aplicar(rot, b) : b, pa = pant(A, cam), pb = pant(B, cam);
+    cx.strokeStyle = color; cx.lineWidth = ancho; cx.setLineDash(dash || []); cx.beginPath(); cx.moveTo(pa[0], pa[1]); cx.lineTo(pb[0], pb[1]); cx.stroke(); cx.setLineDash([]);
+  }
+  function caras(b) {
+    const x0 = b[0], x1 = b[1], y0 = b[2], y1 = b[3], z0 = b[4], z1 = b[5];
+    return [
+      { n: [1, 0, 0], v: [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]] }, { n: [-1, 0, 0], v: [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]] },
+      { n: [0, 1, 0], v: [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]] }, { n: [0, -1, 0], v: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]] },
+      { n: [0, 0, 1], v: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]] }, { n: [0, 0, -1], v: [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]] }
+    ];
+  }
+  function dibujar() {
+    const c = colores(raiz), cam = camara(), m = matCuat(q), a = eulerCuat(q);
+    cx.fillStyle = c.paper; cx.fillRect(0, 0, W, H);
+    // el piso: una rejilla en el plano z = -1
+    cx.strokeStyle = c.line; cx.lineWidth = 1;
+    for (let i = -2; i <= 2; i++) { linea([i, -2, -1], [i, 2, -1], cam, c.line, 1); linea([-2, i, -1], [2, i, -1], cam, c.line, 1); }
+    // ejes del mundo
+    [['X', [1.7, 0, 0]], ['Y', [0, 1.7, 0]], ['Z', [0, 0, 1.7]]].forEach(function (e) {
+      linea([0, 0, 0], e[1], cam, c.muted, 1, [4, 4]); const p = pant(e[1], cam); cx.fillStyle = c.muted; cx.font = '600 12px ' + c.display; cx.fillText(e[0], p[0] + 4, p[1] - 4);
+    });
+    // las trazas de la nariz en el modo de interpolación
+    if (modo() === 'interp') {
+      const g = angulos(), q1 = cuatEuler(g.yaw, g.pitch, g.roll), q0 = cuatEuler(0, 0, 0);
+      [['euler', c.warm], ['slerp', c.accent]].forEach(function (tr) {
+        cx.strokeStyle = tr[1]; cx.lineWidth = 2.5; cx.beginPath();
+        for (let i = 0; i <= 60; i++) {
+          const t = i / 60, qq = tr[0] === 'slerp' ? slerp(q0, q1, t) : cuatEuler(g.yaw * t, g.pitch * t, g.roll * t);
+          const p = pant(aplicar(matCuat(qq), [1.2, 0, 0]), cam);
+          if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]);
+        }
+        cx.stroke();
+      });
+    }
+    // el avión: caras visibles, de lejos a cerca
+    const lista = [];
+    CAJAS.forEach(function (cj) {
+      caras(cj.b).forEach(function (f) {
+        const n = aplicar(m, f.n); if (dot(n, cam.c) <= 0) return;
+        const vs = f.v.map(function (v) { return aplicar(m, v); });
+        const cen = [0, 1, 2].map(function (k) { return (vs[0][k] + vs[2][k]) / 2; });
+        lista.push({ vs: vs, prof: dot(cen, cam.c), lum: Math.max(0, dot(n, [0.35, 0.3, 0.88])), col: c[cj.c] });
+      });
+    });
+    lista.sort(function (u, v) { return u.prof - v.prof; });
+    lista.forEach(function (f) {
+      cx.beginPath(); f.vs.forEach(function (v, i) { const p = pant(v, cam); if (i) cx.lineTo(p[0], p[1]); else cx.moveTo(p[0], p[1]); }); cx.closePath();
+      cx.fillStyle = f.col; cx.fill(); cx.fillStyle = 'rgba(0,0,0,' + (0.5 * (1 - f.lum)).toFixed(3) + ')'; cx.fill();
+      cx.strokeStyle = c.ink; cx.lineWidth = 1; cx.stroke();
+    });
+    const pn = pant(aplicar(m, NARIZ), cam); cx.fillStyle = c.good; cx.beginPath(); cx.arc(pn[0], pn[1], 5, 0, 6.2832); cx.fill(); cx.strokeStyle = c.ink; cx.stroke();
+    // los tres ejes de giro de los ángulos de Euler (ZYX): z del mundo, y intermedio, x del cuerpo
+    const ay = eulerCuat(q), Rz = matEuler(ay.yaw, 0, 0), Rzy = matEuler(ay.yaw, ay.pitch, 0);
+    const ejes = [['guiñada', [0, 0, 1], c.accent], ['cabeceo', aplicar(Rz, [0, 1, 0]), c.good], ['alabeo', aplicar(Rzy, [1, 0, 0]), c.warm]];
+    if (modo() === 'euler') ejes.forEach(function (e, i) {
+      const k = 1.5 - 0.12 * i; linea([-k * e[1][0], -k * e[1][1], -k * e[1][2]], [k * e[1][0], k * e[1][1], k * e[1][2]], cam, e[2], 2.5 - 0.5 * i, i === 2 ? [6, 4] : null);
+    });
+    informar(m, a);
+  }
+  function fila(r) { return '[' + r.map(function (v) { return nf(v, 3); }).join(' ') + ']'; }
+  function informar(m, a) {
+    const g = a.pitch * GRAD, bloqueo = Math.abs(Math.cos(a.pitch)) < 0.02;
+    let t = '';
+    if (modo() === 'euler') {
+      t += '<b>Ángulos (' + nf(+$('y').value, 0) + '°, ' + nf(+$('p').value, 0) + '°, ' + nf(+$('r').value, 0) + '°).</b> Matriz R por filas: ' + fila(m[0]) + ' ' + fila(m[1]) + ' ' + fila(m[2]) + '. ';
+      t += 'Cuaternión (w, x, y, z): ' + q.map(function (v) { return nf(v, 3); }).join('; ') + '. ';
+      t += 'El determinante de la relación entre las velocidades de los ángulos y la velocidad angular es cos(cabeceo) = ' + nf(Math.cos(a.pitch), 3) + '. ';
+      if (bloqueo) t += '<b class="warn">Bloqueo de cardán:</b> el eje rojo cayó sobre el azul. Mueve la guiñada y el alabeo: hacen el mismo giro (solo cuenta su diferencia, ' + nf(+$('y').value - +$('r').value, 0) + '° con cabeceo +90°). Cambia a «Un cuaternión» y gira sobre el eje y del cuerpo: el objeto sale sin problema.';
+      else t += 'Lleva el cabeceo a 90° (o −90°) y mira cómo el eje de alabeo se alinea con el de guiñada.';
+    } else if (modo() === 'cuat') {
+      t += '<b>Cuaternión (w, x, y, z) = (' + q.map(function (v) { return nf(v, 3); }).join('; ') + ').</b> Cada botón multiplica el cuaternión por un giro pequeño sobre un eje del cuerpo: no hay ningún ángulo que se pueda trabar. ';
+      t += 'Si se lee de vuelta en ángulos de Euler da (' + nf(a.yaw * GRAD, 1) + '°, ' + nf(g, 1) + '°, ' + nf(a.roll * GRAD, 1) + '°)' + (bloqueo ? ': con el cabeceo en ±90° esa lectura es ambigua, el cuaternión no.' : '.');
+    } else {
+      const gg = angulos(), q0 = cuatEuler(0, 0, 0), q1 = cuatEuler(gg.yaw, gg.pitch, gg.roll), tot = cuatAngulo(q0, q1) * GRAD;
+      const paso = function (f) { let mx = 0, mn = 1e9, prev = q0; for (let i = 1; i <= 10; i++) { const s = f(i / 10), d = cuatAngulo(prev, s) * GRAD; mx = Math.max(mx, d); mn = Math.min(mn, d); prev = s; } return [mn, mx]; };
+      const sE = paso(function (t) { return cuatEuler(gg.yaw * t, gg.pitch * t, gg.roll * t); }), sS = paso(function (t) { return slerp(q0, q1, t); });
+      t += '<b>Giro total de la pose inicial a la final: ' + nf(tot, 1) + '°.</b> En diez pasos iguales de t, el slerp gira entre ' + nf(sS[0], 1) + '° y ' + nf(sS[1], 1) + '° por paso (velocidad constante); los tres ángulos por separado, entre ' + nf(sE[0], 1) + '° y ' + nf(sE[1], 1) + '°. ';
+      t += 'En rojo, el camino de la nariz con los ángulos; en azul, con slerp (el arco más corto). Con (90°, 80°, 90°) el primer paso del camino con ángulos es 34,9° y el último 21,1°.';
+    }
+    $('out').innerHTML = '<span>' + t + '</span>';
+  }
+  function refrescar() { q = qDeModo(); dibujar(); }
+  function mostrarPanel() { ['euler', 'cuat', 'interp'].forEach(function (k) { $('p-' + k).hidden = (k !== modo()); }); }
+  $('modo').addEventListener('change', function () {
+    if (modo() === 'cuat') qc = cuatEuler(angulos().yaw, angulos().pitch, angulos().roll);   // pasa lo que ves a cuaternión
+    mostrarPanel(); refrescar();
+  });
+  [['y', '°'], ['p', '°'], ['r', '°'], ['az', '°']].forEach(function (k) {
+    $(k[0]).addEventListener('input', function () { $(k[0] + '-o').textContent = $(k[0]).value + '°'; if (modo() === 'interp' && k[0] === 'az') dibujar(); else refrescar(); });
+  });
+  $('t').addEventListener('input', function () { $('t-o').textContent = nf(+$('t').value, 2); refrescar(); });
+  $('sl').addEventListener('change', refrescar);
+  raiz.querySelectorAll('[data-g]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const g = b.getAttribute('data-g'), s = g.charAt(1) === '+' ? 1 : -1, d = 10 * RAD * s;
+      const dq = g.charAt(0) === 'x' ? cuatEje(1, 0, 0, d) : g.charAt(0) === 'y' ? cuatEje(0, 1, 0, d) : cuatEje(0, 0, 1, d);
+      qc = cuatNorm(cuatMul(qc, dq)); refrescar();
+    });
+  });
+  $('cab90').addEventListener('click', function () { qc = cuatEuler(+$('y').value * RAD, Math.PI / 2, 0); refrescar(); });
+  $('ceros').addEventListener('click', function () { qc = cuatEuler(0, 0, 0); refrescar(); });
+  alCambiarTema(dibujar);
+  mostrarPanel(); refrescar();
+})();
+</script>
+<script>
+(function () {
+  const raiz = document.querySelector('[id="02-lab-2"]');
+  function $(id) { return raiz.querySelector('#r2l2-' + id); }
+    function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); const r = s.join(','); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + r; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  const GRAD = 180 / Math.PI, RAD = Math.PI / 180;
+
+  // ---------- La casa del curso (8 m x 6 m) y la aspiradora ----------
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [
+      [0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+      [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6],
+      [5, 3, 6.5, 3], [7.5, 3, 8, 3]
+    ],
+    muebles: {
+      sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+      cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9]
+    },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 },
+    balizas: [[0.1, 5.9], [4.9, 0.1], [7.9, 5.9], [7.9, 0.1]]
+  };
+  const ROBOT = {
+    radio: 0.17, rRueda: 0.035, eje: 0.23, ticks: 360, vMax: 0.30, wMax: 2.0, hzControl: 20,
+    lidar: { rayos: 360, hz: 5, rMin: 0.12, rMax: 6.0, sigma: 0.02, alto: 0.09 }
+  };
+  ROBOT.mPorTick = 2 * Math.PI * ROBOT.rRueda / ROBOT.ticks;
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) {
+      const [a, b, c, d] = CASA.muebles[k];
+      s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]);
+    }
+    return s;
+  }
+
+  // ---------- Lidar 2D por trazado de rayos ----------
+  function rayo(x, y, th, segs) {
+    const dx = Math.cos(th), dy = Math.sin(th);
+    let mejor = Infinity;
+    for (const [x1, y1, x2, y2] of segs) {
+      const ex = x2 - x1, ey = y2 - y1;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - x) * ey - (y1 - y) * ex) / den;
+      const u = ((x1 - x) * dy - (y1 - y) * dx) / den;
+      if (t > 1e-9 && u >= 0 && u <= 1 && t < mejor) mejor = t;
+    }
+    return mejor;
+  }
+  function lidar(pose, segs, rnd, opciones) {
+    const L = Object.assign({}, ROBOT.lidar, opciones || {});
+    const r = new Array(L.rayos);
+    for (let i = 0; i < L.rayos; i++) {
+      const th = pose.th + (2 * Math.PI * i) / L.rayos;
+      let d = rayo(pose.x, pose.y, th, segs);
+      if (rnd) d += rnd.normal(L.sigma);
+      r[i] = d > L.rMax || d < L.rMin ? L.rMax : d;
+    }
+    return r;
+  }
+
+  // ---------- Tracción diferencial (modelo del uniciclo) ----------
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function ruedasAvw(vI, vD) { return { v: (vD + vI) / 2, w: (vD - vI) / ROBOT.eje }; }
+  function vwAruedas(v, w) { return { vI: v - w * ROBOT.eje / 2, vD: v + w * ROBOT.eje / 2 }; }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+
+  // ---------- Dibujo (80 px por metro: la casa ocupa 640 x 480 px). Los colores salen del sitio ----------
+  function aPix(x, y, escala) { const e = escala || 80; return [x * e, (CASA.alto - y) * e]; }
+  function dibujarCasa(ctx, escala, c) {
+    const e = escala || 80;
+    ctx.fillStyle = c.paper; ctx.fillRect(0, 0, CASA.ancho * e, CASA.alto * e);
+    ctx.fillStyle = c.line;
+    for (const k in CASA.muebles) {
+      const [a, b, cc, d] = CASA.muebles[k];
+      const [px, py] = aPix(a, d, e);
+      ctx.fillRect(px, py, (cc - a) * e, (d - b) * e);
+    }
+    ctx.strokeStyle = c.ink; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of CASA.paredes) {
+      const [a, b] = aPix(x1, y1, e), [cc, d] = aPix(x2, y2, e);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(cc, d); ctx.stroke();
+    }
+  }
+  function dibujarRobot(ctx, p, escala, color, c) {
+    const e = escala || 80, [px, py] = aPix(p.x, p.y, e), r = ROBOT.radio * e;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, r, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.card; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py);
+    ctx.lineTo(px + r * Math.cos(p.th), py - r * Math.sin(p.th)); ctx.stroke();
+  }
+
+  // ---------- Colores del sitio (claro y oscuro) y redibujo al cambiar de tema ----------
+  function colores(raiz) {
+    const s = getComputedStyle(raiz), g = function (n, d) { return s.getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1a1a1a'), muted: g('--muted', '#666'), line: g('--line', '#ccc'), card: g('--card', '#fff'),
+      paper: g('--paper', '#f6f4ee'), accent: g('--accent', '#2a6fdb'), soft: g('--accent-soft', '#dbe8fb'),
+      good: g('--good', '#1a8a5a'), warm: g('--warm', '#d9822b'), mono: g('--f-mono', 'monospace'), display: g('--f-display', 'sans-serif') };
+  }
+  function alCambiarTema(cb) {
+    try { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', cb); } catch (e) {}
+    try { new MutationObserver(cb).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] }); } catch (e) {}
+  }
+
+
+  const E = 80, cv = $('c'), cx = cv.getContext('2d'), segs = segmentos();
+  // Poses planas (x, y, θ) como transformaciones: comp(a, b) = a ∘ b (primero b, después a)
+  function comp(a, b) { const c = Math.cos(a.th), s = Math.sin(a.th); return { x: a.x + c * b.x - s * b.y, y: a.y + s * b.x + c * b.y, th: angulo(a.th + b.th) }; }
+  function inv(a) { const c = Math.cos(a.th), s = Math.sin(a.th); return { x: -(c * a.x + s * a.y), y: -(-s * a.x + c * a.y), th: -a.th }; }
+  function punto(a, p) { const c = Math.cos(a.th), s = Math.sin(a.th); return [a.x + c * p[0] - s * p[1], a.y + s * p[0] + c * p[1]]; }
+  function par(v) { return '(' + nf(v[0], 2) + '; ' + nf(v[1], 2) + ')'; }
+  function pose(p) { return '(' + nf(p.x, 2) + '; ' + nf(p.y, 2) + '; ' + nf(p.th * GRAD, 0) + '°)'; }
+
+  function flecha(c, p, largo, color) {
+    // ejes x (color) e y (más claro) de un marco, con el origen en p = {x, y, th}
+    const o = aPix(p.x, p.y, E);
+    [[0, color], [Math.PI / 2, color]].forEach(function (e, i) {
+      const th = p.th + e[0], f = aPix(p.x + largo * Math.cos(th), p.y + largo * Math.sin(th), E);
+      cx.strokeStyle = e[1]; cx.lineWidth = i ? 1.5 : 3; cx.beginPath(); cx.moveTo(o[0], o[1]); cx.lineTo(f[0], f[1]); cx.stroke();
+    });
+  }
+  function rotulo(c, texto, x, y, color) { const p = aPix(x, y, E); cx.fillStyle = color; cx.font = '600 12px ' + c.display; cx.fillText(texto, p[0] + 6, p[1] - 6); }
+
+  function calcular() {
+    const real = { x: +$('x').value, y: +$('y').value, th: +$('t').value * RAD };
+    const err = { x: +$('dx').value, y: +$('dy').value, th: +$('dt').value * RAD };
+    const odomBase = { x: real.x + err.x, y: real.y + err.y, th: angulo(real.th + err.th) };      // lo que cuenta la odometría (marco odom)
+    const mapOdom = $('corr').checked ? comp(real, inv(odomBase)) : { x: 0, y: 0, th: 0 };           // lo que publica la localización
+    const mapBaseEst = comp(mapOdom, odomBase);
+    const a = +$('a').value * RAD, d = rayo(real.x, real.y, real.th + a, segs);
+    const lectura = d > ROBOT.lidar.rMax || d < ROBOT.lidar.rMin ? null : d;
+    return { real: real, odomBase: odomBase, mapOdom: mapOdom, est: mapBaseEst, a: a, d: lectura };
+  }
+  function dibujar() {
+    const c = colores(raiz), s = calcular();
+    dibujarCasa(cx, E, c);
+    // marcos map y odom
+    flecha(c, { x: 0.05, y: 0.05, th: 0 }, 0.6, c.ink); rotulo(c, 'map', 0.05, 0.62, c.ink);
+    if (s.mapOdom.x || s.mapOdom.y || s.mapOdom.th) { flecha(c, s.mapOdom, 0.6, c.muted); rotulo(c, 'odom', s.mapOdom.x, s.mapOdom.y + 0.25, c.muted); }
+    else rotulo(c, 'odom (= map)', 0.05, 0.9, c.muted);
+    // el rayo real y su punto
+    let P = null, Pe = null;
+    if (s.d !== null) {
+      P = [s.real.x + s.d * Math.cos(s.real.th + s.a), s.real.y + s.d * Math.sin(s.real.th + s.a)];
+      const a0 = aPix(s.real.x, s.real.y, E), a1 = aPix(P[0], P[1], E);
+      cx.strokeStyle = c.good; cx.lineWidth = 1.5; cx.setLineDash([5, 4]); cx.beginPath(); cx.moveTo(a0[0], a0[1]); cx.lineTo(a1[0], a1[1]); cx.stroke(); cx.setLineDash([]);
+      cx.fillStyle = c.good; cx.beginPath(); cx.arc(a1[0], a1[1], 5, 0, 6.2832); cx.fill();
+      // lo que el robot concluye: el mismo punto en el marco laser, llevado al mapa con la cadena estimada
+      Pe = punto(s.est, [s.d * Math.cos(s.a), s.d * Math.sin(s.a)]);
+      const b0 = aPix(s.est.x, s.est.y, E), b1 = aPix(Pe[0], Pe[1], E);
+      cx.strokeStyle = c.warm; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(b0[0], b0[1]); cx.lineTo(b1[0], b1[1]); cx.stroke();
+      cx.fillStyle = c.warm; cx.beginPath(); cx.arc(b1[0], b1[1], 5, 0, 6.2832); cx.fill();
+    }
+    // la aspiradora estimada (contorno naranja) y la real
+    const pe = aPix(s.est.x, s.est.y, E);
+    cx.strokeStyle = c.warm; cx.lineWidth = 3; cx.beginPath(); cx.arc(pe[0], pe[1], ROBOT.radio * E, 0, 6.2832); cx.stroke();
+    dibujarRobot(cx, s.real, E, c.accent, c);
+    flecha(c, s.real, 0.35, c.card);
+    rotulo(c, 'base_link', s.real.x - 0.3, s.real.y - 0.25, c.accent);
+    informar(s, P, Pe);
+  }
+  function informar(s, P, Pe) {
+    let t = '<b>Cadena de marcos:</b> map → odom ' + pose(s.mapOdom) + ', odom → base_link ' + pose(s.odomBase) + ', base_link → laser (0; 0; 0,09 m, sin giro). Pose que resulta en el mapa: ' + pose(s.est) + '; la real, ' + pose(s.real) + '. ';
+    if (P) {
+      const dl = [s.d * Math.cos(s.a), s.d * Math.sin(s.a)], e = Math.hypot(Pe[0] - P[0], Pe[1] - P[1]);
+      t += 'El rayo a ' + nf(s.a * GRAD, 0) + '° mide ' + nf(s.d, 2) + ' m: el impacto es ' + par(dl) + ' en el marco laser, ' + par(dl) + ' (z = 0,09) en base_link y ' + par(Pe) + ' en map según el robot; el punto real está en ' + par(P) + '. ';
+      t += e < 0.005 ? '<b class="ok">La cadena es exacta: el robot coloca la pared donde está.</b>' : '<b class="warn">Error al colocar la pared en el mapa: ' + nf(e, 2) + ' m</b>, por la odometría sin corregir. Marca «La localización publica map → odom» y desaparece.';
+    } else t += 'Este rayo no da en nada dentro del alcance del lidar (0,12 a 6,0 m): devuelve la lectura máxima y no se dibuja como punto. Cambia el ángulo.';
+    $('out').innerHTML = '<span>' + t + '</span>';
+  }
+  ['x', 'y', 'dx', 'dy'].forEach(function (k) { $(k).addEventListener('input', function () { $(k + '-o').textContent = nf(+$(k).value, 2) + ' m'; dibujar(); }); });
+  ['t', 'a', 'dt'].forEach(function (k) { $(k).addEventListener('input', function () { $(k + '-o').textContent = $(k).value + '°'; dibujar(); }); });
+  $('corr').addEventListener('change', dibujar);
+  function fijar(k, v, u) { $(k).value = v; $(k + '-o').textContent = (u === '°' ? v + '°' : nf(v, 2) + ' m'); }
+  $('base').addEventListener('click', function () { fijar('x', 0.5); fijar('y', 0.3); fijar('t', 90, '°'); dibujar(); });
+  $('cero').addEventListener('click', function () { fijar('dx', 0); fijar('dy', 0); fijar('dt', 0, '°'); $('corr').checked = false; dibujar(); });
+  // arrastrar la aspiradora real
+  let asa = false;
+  function pos(ev) { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * CASA.ancho, y: CASA.alto - (ev.clientY - r.top) / r.height * CASA.alto }; }
+  cv.addEventListener('pointerdown', function (ev) { const q = pos(ev), x = +$('x').value, y = +$('y').value; if (Math.hypot(q.x - x, q.y - y) < 0.4) { asa = true; try { cv.setPointerCapture(ev.pointerId); } catch (e) {} } });
+  cv.addEventListener('pointermove', function (ev) { if (!asa) return; const q = pos(ev); fijar('x', Math.round(Math.max(0.3, Math.min(7.7, q.x)) * 20) / 20); fijar('y', Math.round(Math.max(0.3, Math.min(5.7, q.y)) * 20) / 20); dibujar(); });
+  cv.addEventListener('pointerup', function () { asa = false; }); cv.addEventListener('pointercancel', function () { asa = false; });
+  alCambiarTema(dibujar);
+  dibujar();
+})();
+</script>
+</body>
+</html>

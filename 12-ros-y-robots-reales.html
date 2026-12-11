@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ROS y robots reales · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="ros-y-robots-reales">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 12 DE 12</span><h1>ROS y los robots reales</h1><p class="lede">Hasta aquí la aspiradora fue una colección de ideas y de laboratorios sueltos: un lidar, una odometría, un filtro, un mapa, un planificador. Este capítulo la arma como la arman en la vida real: siete programas pequeños, los nodos, que no se conocen entre sí y se hablan por mensajes con nombre, sobre ROS 2. Verás por qué un robot necesita un middleware, qué son los nodos, los temas, los servicios y las acciones, cómo tf2 mantiene el árbol de marcos del capítulo 2 en vivo, cómo la pila Nav2 junta el mapa, la localización, el planificador y el controlador de los capítulos anteriores, y qué cambia cuando se pasa del simulador al robot de verdad. Sin Docker: o corre en el navegador, o con Python, o con ROS 2 instalado sin contenedores.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><h2>Por qué un <i>middleware</i>: muchos procesos que se hablan</h2><div class="analogia"><b>Imagínalo así</b><p>Una oficina pequeña funciona con llamadas directas: con cinco personas hay diez pares posibles y se maneja; con cincuenta hay 1.225. Las empresas resuelven eso con un tablón de anuncios: quien tiene algo que decir lo publica con un título, y quien lo necesita se suscribe al título, sin saber quién escribe ni quién lee. Un <i>middleware</i> (en español, «capa intermedia» o «programa intermediario») es ese tablón para programas.</p></div><div class="prose"><p>Un robot real es un <b>sistema distribuido</b> (<i>distributed system</i>): varios programas que corren a la vez, a ritmos distintos, a veces en computadoras distintas, y que no deben esperarse unos a otros. El lidar entrega 5 barridos por segundo, la odometría 20 posiciones por segundo, el planificador una ruta por segundo y el controlador una orden cada 50 ms. En un solo programa con un bucle, un planificador que a veces tarda 200 ms retrasaría el control y la aspiradora se saldría de su ruta. Los fundamentos están en <a href="https://aaramirez.github.io/sistemas-distribuidos/01-que-es-un-sistema-distribuido.html" target="_blank" rel="noopener">Sistemas distribuidos</a>.</p><p>Con <span class="math">N</span> programas que hablan todos con todos hay <span class="math">N(N-1)/2</span> conexiones: 10 con 5 y 45 con 10. Con un bus hay <span class="math">N</span>.</p></div><figure class="fig fig-comparacion" id="12-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 430" style="min-width:760px" role="img" aria-label="Por qué un middleware. A la izquierda, cinco procesos del robot (lidar, odometría, localización, planificador y motores) conectados cada uno con todos los demás: diez conexiones directas, cada una con su propio formato. A la derecha, los mismos cinco procesos conectados a un bus de temas: cinco conexiones, y agregar un sexto proceso agrega una sola. El middleware se ocupa de descubrir quién publica, serializar los mensajes, repartirlos y de la calidad de servicio." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">SIN MIDDLEWARE: N·(N−1)/2 CONEXIONES   ·   CON MIDDLEWARE: N CONEXIONES</text>
+<path d="M200 95L314 178" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M200 95L271 312" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M200 95L129 312" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M200 95L86 178" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M314 178L271 312" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M314 178L129 312" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M314 178L86 178" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M271 312L129 312" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M271 312L86 178" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<path d="M129 312L86 178" class="ln" style="stroke-width:1.4;stroke:var(--muted)"/>
+<rect x="148" y="80" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="200.0" y="99.0" class="t t-s t-b" text-anchor="middle">lidar</text>
+<rect x="262" y="163" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="314.0" y="182.0" class="t t-s t-b" text-anchor="middle">odometria</text>
+<rect x="219" y="297" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="271.0" y="316.0" class="t t-s t-b" text-anchor="middle">amcl</text>
+<rect x="77" y="297" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="129.0" y="316.0" class="t t-s t-b" text-anchor="middle">planificador</text>
+<rect x="34" y="163" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="86.0" y="182.0" class="t t-s t-b" text-anchor="middle">motores</text>
+<text x="200" y="380" class="t t-b" text-anchor="middle">5 procesos, 10 conexiones</text>
+<text x="200" y="398" class="t t-xs t-m" text-anchor="middle">cada par pacta su formato y su dirección</text>
+<text x="200" y="414" class="t t-xs t-m" text-anchor="middle">con 10 procesos serían 45</text>
+<rect x="583" y="193" width="124" height="44" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.4"/>
+<text x="645.0" y="211.0" class="t t-s t-b" text-anchor="middle">temas</text>
+<text x="645.0" y="227.0" class="t t-xs" text-anchor="middle">/scan /odom /cmd_vel</text>
+<path d="M645 80L645 158" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama1-m)"/>
+<path d="M788 173L696 197" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama1-m)"/>
+<path d="M733 324L677 261" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama1-m)"/>
+<path d="M557 324L613 261" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama1-m)"/>
+<path d="M502 173L594 197" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama1-m)"/>
+<rect x="593" y="65" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="645.0" y="84.0" class="t t-s t-b" text-anchor="middle">lidar</text>
+<rect x="736" y="158" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="788.0" y="177.0" class="t t-s t-b" text-anchor="middle">odometria</text>
+<rect x="681" y="309" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="733.0" y="328.0" class="t t-s t-b" text-anchor="middle">amcl</text>
+<rect x="505" y="309" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="557.0" y="328.0" class="t t-s t-b" text-anchor="middle">planificador</text>
+<rect x="450" y="158" width="104" height="30" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="502.0" y="177.0" class="t t-s t-b" text-anchor="middle">motores</text>
+<text x="645" y="380" class="t t-b" text-anchor="middle">5 procesos, 5 conexiones</text>
+<text x="645" y="398" class="t t-xs t-m" text-anchor="middle">el middleware descubre, serializa, reparte</text>
+<text x="645" y="414" class="t t-xs t-m" text-anchor="middle">y aplica la calidad de servicio (QoS)</text>
+<path d="M430 60L430 360" class="ln ln-d" style="stroke-width:1.2"/>
+</svg></div><figcaption><b>Con y sin middleware.</b> A la izquierda, cinco procesos del robot conectados todos con todos: 10 conexiones, cada una con su formato. A la derecha, los mismos cinco conectados a un bus de temas: 5 conexiones, y un sexto proceso agrega una sola. El middleware descubre quién publica y quién escucha, serializa los mensajes, los reparte y aplica la calidad de servicio.</figcaption></figure><div class="prose"><p>Lo que un <i>middleware</i> hace por el robot:</p><ul><li><b>Descubrimiento</b> (<i>discovery</i>): un nodo que arranca encuentra solo a los que publican y escuchan lo que le interesa.</li><li><b>Serialización</b>: convierte un mensaje, como un barrido de 360 distancias, en bytes que viajan por un cable o por la memoria compartida y los vuelve a armar del otro lado, aunque un nodo esté escrito en C++ y el otro en Python.</li><li><b>Reparto y calidad de servicio</b>: decide qué se garantiza (que llegue todo o que llegue lo último), cuánto se guarda y cuánto se espera.</li><li><b>Tiempo</b>: un reloj común, útil para repetir una grabación como si fuera en vivo.</li></ul><p><b>ROS</b> (<i>Robot Operating System</i>) nació en 2007 en Stanford y en Willow Garage y publicó su primera distribución, Box Turtle, en 2010. A pesar del nombre no es un sistema operativo: son bibliotecas, herramientas y convenciones sobre Linux, Windows y macOS. Su primera versión dependía de un proceso central, el <i>master</i>, un punto de falla, y no pensaba en varios robots ni en tiempo real. <b>ROS 2</b> rehízo la base sobre un estándar industrial de comunicación, <b>DDS</b> (<i>Data Distribution Service</i>), y su primera distribución estable, Ardent Apalone, salió en diciembre de 2017 (<a href="https://design.ros2.org/articles/why_ros2.html" target="_blank" rel="noopener">«Why ROS 2?»</a> cuenta las razones).</p><p>La capa que habla con DDS se llama RMW (<i>ROS middleware interface</i>, la interfaz entre ROS 2 y el DDS que se use) y se puede cambiar sin tocar los nodos: según la documentación actual, el predeterminado es Fast DDS (de eProsima) y se pueden instalar otros, como Cyclone DDS (de la Fundación Eclipse) y Zenoh (un protocolo liviano, también de la Fundación Eclipse). Una distribución de ROS 2 es un conjunto versionado de paquetes, como una de Linux. Las que importan hoy, de la tabla oficial de <a href="https://docs.ros.org/en/rolling/Releases.html" target="_blank" rel="noopener">docs.ros.org</a>, con <b>LTS</b> (<i>long term support</i>, soporte de largo plazo) marcando las de cinco años:</p><div class="tbl"><table><thead><tr><th>Distribución</th><th>Salió</th><th>Soporte hasta</th></tr></thead><tbody><tr><td>Humble Hawksbill (LTS)</td><td>mayo de 2022</td><td>mayo de 2027</td></tr><tr><td>Jazzy Jalisco (LTS)</td><td>mayo de 2024</td><td>mayo de 2029</td></tr><tr><td>Kilted Kaiju</td><td>mayo de 2025</td><td>noviembre de 2026 (ya terminó)</td></tr><tr><td><b>Lyrical Luth (LTS)</b></td><td><b>22 de mayo de 2026</b></td><td><b>mayo de 2031</b></td></tr></tbody></table></div><p>Lyrical Luth es la LTS vigente al escribir este capítulo (diciembre de 2026) y la que usan las prácticas. Más adelante, mira la tabla oficial: solo cambia el nombre de la distribución.</p></div></section>
+<section><h2>ROS 2: nodos, temas, servicios y acciones</h2><div class="analogia"><b>Imagínalo así</b><p>Una cocina de restaurante. Un cocinero canta «¡pedido listo!» y lo oye quien esté cerca, sin saber quién (un <b>tema</b>). Otro le pregunta a la bodega «¿hay cebolla?» y espera un sí o un no (un <b>servicio</b>). El jefe pide «prepárame el menú de la mesa 5», recibe avisos («ya está la entrada») hasta que se lo entregan y puede cancelar a mitad (una <b>acción</b>).</p></div><div class="prose"><p>Los bloques de un sistema ROS 2:</p><ul><li><b>Nodo</b> (<i>node</i>): un proceso que hace una sola cosa. Los de la aspiradora son siete: <code>lidar</code>, <code>odometria</code>, <code>amcl</code>, <code>planificador</code>, <code>controlador</code>, <code>motores</code> y <code>mapa</code>.</li><li><b>Tema</b> (<i>topic</i>): un canal con nombre y tipo de mensaje. Muchos publican y muchos se suscriben (<i>publish/subscribe</i>), sin respuesta; es para flujos continuos.</li><li><b>Mensaje</b> (<i>message</i>): el dato que viaja, con estructura fija, por ejemplo <code>sensor_msgs/msg/LaserScan</code>.</li><li><b>Servicio</b> (<i>service</i>): una pregunta con una respuesta, en la que el cliente espera: pedir el mapa, borrar los costos.</li><li><b>Acción</b> (<i>action</i>): una tarea larga que da avances y se puede cancelar: ir a la cocina.</li><li><b>Parámetro</b> (<i>parameter</i>): un valor que se cambia sin recompilar, como la distancia de anticipación del controlador.</li></ul></div><figure class="fig fig-flujo" id="12-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:760px" role="img" aria-label="Las tres formas de hablar en ROS 2. Tema: un publicador envía mensajes a un tema y cualquier número de suscriptores los recibe, sin respuesta; sirve para flujos continuos como scan o cmd_vel. Servicio: un cliente envía una petición y el servidor responde una vez; sirve para preguntas rápidas. Acción: un cliente envía una meta, el servidor la acepta, manda avances periódicos (feedback) y al final un resultado; el cliente puede cancelarla; sirve para tareas largas como navegar a la cocina." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f12diagrama3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f12diagrama3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f12diagrama3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">TRES FORMAS DE HABLAR: TEMAS, SERVICIOS Y ACCIONES</text>
+<rect x="20" y="40" width="262" height="408" rx="10" class="caja" style="fill:none"/>
+<text x="151" y="62" class="t t-s t-b" text-anchor="middle">TEMA: publicar y suscribirse</text>
+<rect x="306" y="40" width="262" height="408" rx="10" class="caja" style="fill:none"/>
+<text x="437" y="62" class="t t-s t-b" text-anchor="middle">SERVICIO: pregunta y respuesta</text>
+<rect x="592" y="40" width="262" height="408" rx="10" class="caja" style="fill:none"/>
+<text x="723" y="62" class="t t-s t-b" text-anchor="middle">ACCIÓN: una tarea larga</text>
+<rect x="40" y="90" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="90.0" y="114.0" class="t t-s t-b" text-anchor="middle">lidar</text>
+<rect x="172" y="150" width="100" height="40" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="222.0" y="174.0" class="t t-s t-b t-mono" text-anchor="middle">/scan</text>
+<rect x="172" y="250" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="222.0" y="274.0" class="t t-s t-b" text-anchor="middle">amcl</text>
+<rect x="172" y="330" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="222.0" y="354.0" class="t t-s t-b" text-anchor="middle">RViz</text>
+<path d="M100 130L200 150" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama3-a)"/>
+<path d="M222 190L222 248" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama3-a)"/>
+<path d="M250 190L250 328" class="ln ln-d" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama3-a)"/>
+<text x="151" y="410" class="t t-xs t-m" text-anchor="middle">publica sin saber quién escucha;</text>
+<text x="151" y="424" class="t t-xs t-m" text-anchor="middle">ritmo fijo, sin respuesta</text>
+<text x="70" y="160" class="t t-xs t-m" text-anchor="middle">5 Hz</text>
+<rect x="330" y="100" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="380.0" y="124.0" class="t t-s t-b" text-anchor="middle">cliente</text>
+<rect x="450" y="100" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="500.0" y="124.0" class="t t-s t-b" text-anchor="middle">servidor</text>
+<path d="M380 140L380 400M500 140L500 400" class="ln ln-d" style="stroke-width:1.2"/>
+<path d="M380 190L500 190" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama3-a)"/>
+<text x="440" y="182" class="t t-xs" text-anchor="middle">petición</text>
+<text x="440" y="206" class="t t-xs t-m" text-anchor="middle">«dame el mapa»</text>
+<path d="M500 270L380 270" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama3-g)"/>
+<text x="440" y="262" class="t t-xs" text-anchor="middle">respuesta</text>
+<text x="440" y="286" class="t t-xs t-m" text-anchor="middle">una sola</text>
+<text x="440" y="424" class="t t-xs t-m" text-anchor="middle">el cliente espera la respuesta</text>
+<rect x="612" y="100" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="662.0" y="124.0" class="t t-s t-b" text-anchor="middle">cliente</text>
+<rect x="732" y="100" width="100" height="40" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="782.0" y="124.0" class="t t-s t-b" text-anchor="middle">servidor</text>
+<path d="M662 140L662 410M782 140L782 410" class="ln ln-d" style="stroke-width:1.2"/>
+<path d="M662 170L782 170" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama3-a)"/>
+<text x="722" y="162" class="t t-xs" text-anchor="middle">meta: ir a la cocina</text>
+<path d="M782 200L662 200" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama3-g)"/>
+<text x="722" y="192" class="t t-xs" text-anchor="middle">aceptada</text>
+<path d="M782 245L662 245" class="ln" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#f12diagrama3-w)"/>
+<text x="722" y="237" class="t t-xs" text-anchor="middle">avance: faltan 3,2 m</text>
+<path d="M782 280L662 280" class="ln" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#f12diagrama3-w)"/>
+<text x="722" y="272" class="t t-xs" text-anchor="middle">avance: faltan 1,1 m</text>
+<path d="M782 330L662 330" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama3-g)"/>
+<text x="722" y="322" class="t t-xs" text-anchor="middle">resultado: llegó</text>
+<path d="M662 372L782 372" class="ln ln-d" style="stroke-width:2;stroke:var(--muted)" marker-end="url(#f12diagrama3-m)"/>
+<text x="722" y="364" class="t t-xs" text-anchor="middle">o: cancelar</text>
+<text x="722" y="428" class="t t-xs t-m" text-anchor="middle">NavigateToPose, de Nav2</text>
+</svg></div><figcaption><b>Tres formas de hablar.</b> Tema: el lidar publica <code>/scan</code> a 5 Hz y quien quiera, como <code>amcl</code>, se suscribe; nadie responde. Servicio: el cliente pregunta y espera la respuesta única del servidor. Acción: el cliente manda una meta («ir a la cocina»), el servidor la acepta, envía avances periódicos, termina con un resultado y puede ser cancelado.</figcaption></figure><div class="prose"><h3>La aspiradora, convertida en un grafo</h3><p>Cada pieza que se construyó en el curso es un nodo, y cada flecha entre ellas, un tema. Los nombres son los estándar de ROS:</p><div class="tbl"><table><thead><tr><th>Tema</th><th>Tipo</th><th>Ritmo</th><th>Publica</th><th>Escuchan</th></tr></thead><tbody><tr><td><code>/scan</code></td><td><code>sensor_msgs/msg/LaserScan</code></td><td>5 Hz</td><td><code>lidar</code></td><td><code>amcl</code></td></tr><tr><td><code>/odom</code></td><td><code>nav_msgs/msg/Odometry</code></td><td>20 Hz</td><td><code>odometria</code></td><td><code>controlador</code></td></tr><tr><td><code>/tf</code></td><td><code>tf2_msgs/msg/TFMessage</code></td><td>20 Hz + 5 Hz</td><td><code>odometria</code> y <code>amcl</code></td><td><code>amcl</code>, <code>planificador</code>, <code>controlador</code></td></tr><tr><td><code>/map</code></td><td><code>nav_msgs/msg/OccupancyGrid</code></td><td>una vez</td><td><code>mapa</code></td><td><code>amcl</code>, <code>planificador</code></td></tr><tr><td><code>/plan</code></td><td><code>nav_msgs/msg/Path</code></td><td>1 Hz</td><td><code>planificador</code></td><td><code>controlador</code></td></tr><tr><td><code>/cmd_vel</code></td><td><code>geometry_msgs/msg/Twist</code></td><td>20 Hz</td><td><code>controlador</code></td><td><code>motores</code></td></tr><tr><td><code>/encoders</code></td><td><code>std_msgs/msg/Int32MultiArray</code></td><td>20 Hz</td><td><code>motores</code></td><td><code>odometria</code></td></tr></tbody></table></div><p><code>/scan</code>, <code>/odom</code>, <code>/cmd_vel</code>, <code>/map</code> y <code>/tf</code> son los nombres estándar de todo el ecosistema; <code>/encoders</code> y <code>/plan</code> son del curso. (<code>amcl</code> lee la odometría de <code>/tf</code>, no de <code>/odom</code>: así lo hace Nav2.)</p></div><figure class="fig fig-esquema" id="12-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:760px" role="img" aria-label="El grafo de ROS de la aspiradora. Siete nodos (lidar, mapa, odometria, amcl, planificador, controlador y motores) y siete temas. El lidar publica scan a 5 Hz que recibe amcl. El nodo mapa publica map una sola vez para amcl y el planificador. Los motores publican encoders a 20 Hz para la odometria, que publica odom a 20 Hz y la transformada odom a base_link en tf. Amcl publica en tf la transformada map a odom y toma de tf la odometría (la transformada odom a base_link), no del tema odom. El planificador publica plan a 1 Hz para el controlador, que también escucha tf y odom y publica cmd_vel a 20 Hz para los motores. El ciclo se cierra por el mundo físico." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f12diagrama2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL GRAFO DE ROS DE LA ASPIRADORA: ELIPSES = NODOS, ETIQUETAS = TEMAS</text>
+<rect x="229" y="54" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="275.0" y="66.0" class="t t-s t-b t-mono" text-anchor="middle">/scan</text>
+<text x="275.0" y="82.0" class="t t-xs t-m" text-anchor="middle">5 Hz</text>
+<rect x="229" y="174" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="275.0" y="186.0" class="t t-s t-b t-mono" text-anchor="middle">/map</text>
+<text x="275.0" y="202.0" class="t t-xs t-m" text-anchor="middle">una vez</text>
+<rect x="584" y="96" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="630.0" y="108.0" class="t t-s t-b t-mono" text-anchor="middle">/tf</text>
+<text x="630.0" y="124.0" class="t t-xs t-m" text-anchor="middle">20 + 5 Hz</text>
+<rect x="584" y="204" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="630.0" y="216.0" class="t t-s t-b t-mono" text-anchor="middle">/plan</text>
+<text x="630.0" y="232.0" class="t t-xs t-m" text-anchor="middle">1 Hz</text>
+<rect x="584" y="284" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="630.0" y="296.0" class="t t-s t-b t-mono" text-anchor="middle">/odom</text>
+<text x="630.0" y="312.0" class="t t-xs t-m" text-anchor="middle">20 Hz</text>
+<rect x="724" y="274" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="770.0" y="286.0" class="t t-s t-b t-mono" text-anchor="middle">/cmd_vel</text>
+<text x="770.0" y="302.0" class="t t-xs t-m" text-anchor="middle">20 Hz</text>
+<rect x="584" y="424" width="92" height="32" rx="6" class="caja" style="fill:var(--accent-soft)"/>
+<text x="630.0" y="436.0" class="t t-s t-b t-mono" text-anchor="middle">/encoders</text>
+<text x="630.0" y="452.0" class="t t-xs t-m" text-anchor="middle">20 Hz</text>
+<rect x="33" y="51" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="95.0" y="74.0" class="t t-s t-b" text-anchor="middle">lidar</text>
+<rect x="33" y="171" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="95.0" y="194.0" class="t t-s t-b" text-anchor="middle">mapa</text>
+<rect x="408" y="51" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="470.0" y="74.0" class="t t-s t-b" text-anchor="middle">amcl</text>
+<rect x="408" y="196" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="470.0" y="219.0" class="t t-s t-b" text-anchor="middle">planificador</text>
+<rect x="408" y="376" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="470.0" y="399.0" class="t t-s t-b" text-anchor="middle">odometria</text>
+<rect x="708" y="151" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="770.0" y="174.0" class="t t-s t-b" text-anchor="middle">controlador</text>
+<rect x="708" y="376" width="124" height="38" rx="19" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="770.0" y="399.0" class="t t-s t-b" text-anchor="middle">motores</text>
+<path d="M157 70L229 70" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M321 70L408 70" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M157 190L229 190" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M321 183L420 91" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M321 195L410 210" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M530 80L592 104" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M510 376L600 128" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M596 124L528 205" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M676 108L716 150" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M532 217L584 220" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M676 216L722 186" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M532 385L594 310" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M604 98L534 66" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M676 296L734 192" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M770 189L770 272" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M770 308L770 374" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M708 400L676 440" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+<path d="M584 440L520 412" class="ln" style="stroke-width:1.8;stroke:var(--muted)" marker-end="url(#f12diagrama2-m)"/>
+</svg></div><figcaption><b>El grafo de ROS de la aspiradora.</b> Las elipses son nodos y las etiquetas, temas con su ritmo. El camino sensor → estimación → decisión → orden recorre <code>lidar</code> y <code>odometria</code> → <code>amcl</code> → <code>planificador</code> → <code>controlador</code> → <code>motores</code>, y el ciclo se cierra por el mundo físico: lo que hacen los motores cambia lo que miden los encoders y el lidar.</figcaption></figure><div class="prose"><p>Cada mensaje se puede mirar entero con <code>ros2 interface show</code>. El de <code>/scan</code>, <code>sensor_msgs/msg/LaserScan</code>, tiene <code>header</code> (marca de tiempo y marco de referencia), <code>angle_min</code>, <code>angle_max</code>, <code>angle_increment</code>, <code>time_increment</code>, <code>scan_time</code>, <code>range_min</code>, <code>range_max</code>, <code>ranges</code> e <code>intensities</code>. Con el lidar de la aspiradora, <code>angle_increment</code> es <span class="math">2\pi/360 = 0{,}01745</span> rad (un grado), <code>scan_time</code> es 0,2 s y <code>time_increment</code> vale <span class="math">0{,}2/360 = 0{,}000556</span> s. <code>ranges</code> son 360 números de 32 bits: 1.440 bytes por barrido, unos 7 kB por segundo a 5 Hz. El mapa, un <code>OccupancyGrid</code> con <code>resolution</code> 0,1, <code>width</code> 80 y <code>height</code> 60, lleva 4.800 celdas de un byte con la probabilidad de 0 a 100 (y −1 para lo desconocido): el mapa del <a href="10-mapeo-y-slam.html">capítulo 10</a>.</p><h3>Calidad de servicio: no todos los temas son iguales</h3><p>Un tema lleva una <b>calidad de servicio</b> (<i>quality of service</i>, QoS) que el publicador y el suscriptor deben acordar (ser compatibles). Dos reglas importan en la aspiradora:</p><ul><li><b>Confiabilidad</b>: <code>reliable</code> reintenta hasta que el mensaje llega; <code>best effort</code> envía y sigue. <code>/scan</code> usa <code>best effort</code> (el perfil <code>sensor data</code>): un barrido perdido a 5 Hz no importa, y uno reenviado llegaría viejo.</li><li><b>Durabilidad</b>: <code>volatile</code> solo entrega a quien ya escucha; <code>transient local</code> guarda el último mensaje para quien llegue tarde. El mapa se publica <b>una sola vez</b>, así que <code>/map</code> usa <code>transient local</code>. En el laboratorio, <code>/map</code> muestra «1 mensaje (latched)» y se entrega a un suscriptor nuevo al conectarlo.</li></ul><p>Si el publicador ofrece <code>best effort</code> y el suscriptor pide <code>reliable</code>, no se conectan y, por lo general, nadie lo avisa: la causa más común de «el nodo está vivo pero no recibe nada». El renombrado del laboratorio muestra el mismo silencio: dos nodos activos que no se hablan porque difieren en el nombre.</p></div><div class="lab" id="12-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>El grafo de ROS de la aspiradora: conecta los nodos y mira fluir los mensajes</h3></div><p class="hint">El laboratorio dibuja los siete nodos, los siete temas y las diez suscripciones con las que se arma la aspiradora; los puntos que viajan son mensajes (la simulación va a una fracción del tiempo real para que se vean). Como en Nav2, <code>amcl</code> toma la odometría de <code>/tf</code> (<code>odom → base_link</code>), no del tema <code>/odom</code>. Arranca con todo conectado y en pausa. Pulsa «Iniciar»: los siete nodos pasan a verde, la lectura dice «7 de 7 nodos activos» y, al inspeccionar cada tema, mide <b>5,0 Hz</b> en <code>/scan</code>, <b>20,0 Hz</b> en <code>/odom</code>, <code>/cmd_vel</code> y <code>/encoders</code>, <b>1,0 Hz</b> en <code>/plan</code> y <b>25,0 Hz</b> en <code>/tf</code> (20 de la odometría más 5 de <code>amcl</code>, dos publicadores en un mismo tema); <code>/map</code> muestra un solo mensaje. Un nodo se pone verde solo cuando le llegan todas sus entradas. Pulsa «Desconectar todo»: quedan activos solo 2 de 7 (el lidar y el mapa, que no esperan nada). Con «Siguiente conexión» conecta una suscripción a la vez, de a 3 s de simulación: la odometría se activa con la primera, <code>amcl</code> con la cuarta (4 de 7), el planificador con la sexta (5 de 7), el controlador con la novena (6 de 7) y los motores con la décima: 7 de 7 y «la aspiradora se mueve». Cambia el ritmo del lidar a 10 Hz y <code>/scan</code> mide 10,0 Hz (y <code>/tf</code>, 30,0). Elige que el controlador publique en <code>/cmd_vel_nav</code>: el nodo <code>motores</code> queda esperando <code>/cmd_vel</code>, 6 de 7 activos y la aspiradora quieta, sin ningún error a la vista: los nombres no coinciden y el mensaje se pierde.</p><style>
+[id="12-lab-1"] .r121-marco{overflow-x:auto;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+[id="12-lab-1"] .r121-marco canvas{display:block;width:100%;min-width:640px;max-width:760px;height:auto;margin:0 auto;cursor:pointer}
+[id="12-lab-1"] .r121-subs{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:4px 14px}
+[id="12-lab-1"] .r121-subs legend{font:600 .8rem var(--f-display);color:var(--muted);padding:0 6px}
+[id="12-lab-1"] .r121-subs label{font:500 .82rem var(--f-mono);display:flex;gap:6px;align-items:center;white-space:nowrap}
+[id="12-lab-1"] .r121-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted);margin-top:6px}
+[id="12-lab-1"] .r121-sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:2px solid var(--muted)}
+</style>
+<div class="ctls">
+  <label class="ctl">Ritmo del lidar (Hz) <output id="r121-hz-o">5</output><input id="r121-hz" type="range" min="1" max="10" step="1" value="5" aria-label="Barridos por segundo que publica el nodo lidar en el tema scan"></label>
+  <label class="ctl">Velocidad de la simulación <output id="r121-vel-o">0,25×</output><input id="r121-vel" type="range" min="0.1" max="1" step="0.05" value="0.25" aria-label="Velocidad de la simulación respecto del tiempo real"></label>
+</div>
+<div class="opciones">
+  <label>Tema para inspeccionar (también puedes pulsarlo en el grafo)
+    <select id="r121-tema" aria-label="Tema del que se muestra el equivalente de ros2 topic info"></select>
+  </label>
+  <label>El controlador publica sus órdenes en
+    <select id="r121-remap" aria-label="Nombre del tema donde publica el nodo controlador">
+      <option value="/cmd_vel" selected>/cmd_vel (el nombre estándar)</option>
+      <option value="/cmd_vel_nav">/cmd_vel_nav (renombrado con un remapeo)</option>
+    </select>
+  </label>
+</div>
+<div class="btns">
+  <button type="button" id="r121-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r121-reset">Reiniciar</button>
+  <button type="button" id="r121-todo">Conectar todo</button>
+  <button type="button" id="r121-nada">Desconectar todo</button>
+  <button type="button" id="r121-sig">Siguiente conexión</button>
+</div>
+<div class="r121-marco"><canvas id="r121-c" width="760" height="400" role="img" aria-label="Grafo de ROS de la aspiradora: siete nodos (lidar, mapa, amcl, planificador, odometria, controlador, motores) y los temas scan, map, tf, plan, odom, cmd_vel y encoders. Los puntos que viajan por las flechas son los mensajes."></canvas></div>
+<div class="r121-ley">
+  <span><i class="r121-sw" style="border-color:var(--good)"></i>nodo activo: le llegan todas sus entradas</span>
+  <span><i class="r121-sw"></i>nodo que espera una entrada</span>
+  <span><i class="r121-sw" style="border-color:var(--warm);background:var(--warm)"></i>un mensaje en camino</span>
+</div>
+<fieldset class="r121-subs" id="r121-subs"><legend>Suscripciones (marca para conectar)</legend></fieldset>
+<div class="readout texto" id="r121-out" aria-live="polite"><span>Cargando…</span></div></div><div class="prose"><h3>Un nodo, por dentro</h3><p>Un nodo en Python con <code>rclpy</code> (<i>ROS client library for Python</i>, la biblioteca de ROS 2 para Python) es corto. Este publica un contador cada 0,2 s (la forma del <a href="https://docs.ros.org/en/lyrical/Tutorials/Beginner-Client-Libraries/Writing-A-Simple-Py-Publisher-And-Subscriber.html" target="_blank" rel="noopener">tutorial oficial</a>; aquí solo se ve la forma, no es una práctica):</p><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">import rclpy</span>
+<span class="ln">from rclpy.node import Node</span>
+<span class="ln">from std_msgs.msg import Int32</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">class Contador(Node):</span>
+<span class="ln">    def __init__(self):</span>
+<span class="ln">        super().__init__("contador")</span>
+<span class="ln">        self.pub = self.create_publisher(Int32, "/cuenta", 10)   # tema, profundidad de la cola</span>
+<span class="ln">        self.n = 0</span>
+<span class="ln">        self.create_timer(0.2, self.tic)                        # 5 Hz</span>
+<span class="ln"></span>
+<span class="ln">    def tic(self):</span>
+<span class="ln">        self.pub.publish(Int32(data=self.n))</span>
+<span class="ln">        self.n += 1</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">rclpy.init()</span>
+<span class="ln">rclpy.spin(Contador())</span></code></pre><button type="button" class="copiar copiar-todo">Copiar</button></div><p>Lo importante: el nodo no sabe quién escucha <code>/cuenta</code>; mañana se puede agregar un suscriptor en otra computadora sin cambiar una línea. Cuando los nodos son muchos, un <b>archivo de lanzamiento</b> (<i>launch file</i>) los arranca con sus parámetros y sus renombrados de temas (<i>remapping</i>).</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mensajes con la forma de LaserScan, sin instalar ROS</h3></div><p>Es la salida para quien aún no puede instalar ROS 2. Necesitas la carpeta <code>robotica</code> con el entorno activado y <code>casa.py</code> del <a href="01-que-es-un-robot.html">capítulo 1</a>. El script imita al nodo <code>lidar</code>: la aspiradora sale de la base, avanza a 0,2 m/s y publica un barrido cada 0,2 s con los campos de un <code>sensor_msgs/msg/LaserScan</code>.</p><ol class="steps"><li><span>Guarda este script como <code>scan_falso.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""scan_falso.py: mensajes con la forma de sensor_msgs/msg/LaserScan, sin instalar ROS.</span>
+<span class="ln"></span>
+<span class="ln">La aspiradora sale de la base mirando a +y, avanza a 0,2 m/s y su lidar publica a 5 Hz, como el</span>
+<span class="ln">nodo `lidar` del capítulo. Cada mensaje tiene los mismos campos que el LaserScan de ROS 2.</span>
+<span class="ln">Uso:</span>
+<span class="ln">    python scan_falso.py             # 6 mensajes (1,2 s de recorrido), resumidos</span>
+<span class="ln">    python scan_falso.py --completo  # imprime también los 360 rangos</span>
+<span class="ln">Necesita casa.py (capítulo 1) en la misma carpeta.</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from casa import CASA, ROBOT, lidar, mover, segmentos</span>
+<span class="ln"></span>
+<span class="ln">HZ_LIDAR = ROBOT["lidar"]["hz"]  # 5 barridos por segundo</span>
+<span class="ln">RAYOS = ROBOT["lidar"]["rayos"]  # 360</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def laserscan(pose, t, rng):</span>
+<span class="ln">    """Un mensaje con los campos de sensor_msgs/msg/LaserScan."""</span>
+<span class="ln">    segundos = int(t)</span>
+<span class="ln">    nanosegundos = int(round((t - segundos) * 1e9))</span>
+<span class="ln">    return {</span>
+<span class="ln">        "header": {"stamp": {"sec": segundos, "nanosec": nanosegundos}, "frame_id": "laser"},</span>
+<span class="ln">        "angle_min": 0.0,</span>
+<span class="ln">        "angle_max": 2 * math.pi * (RAYOS - 1) / RAYOS,</span>
+<span class="ln">        "angle_increment": 2 * math.pi / RAYOS,</span>
+<span class="ln">        "time_increment": 1.0 / (HZ_LIDAR * RAYOS),</span>
+<span class="ln">        "scan_time": 1.0 / HZ_LIDAR,</span>
+<span class="ln">        "range_min": ROBOT["lidar"]["r_min"],</span>
+<span class="ln">        "range_max": ROBOT["lidar"]["r_max"],</span>
+<span class="ln">        "ranges": lidar(pose, segs, rng),</span>
+<span class="ln">        "intensities": [],</span>
+<span class="ln">    }</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def mostrar(msg, completo):</span>
+<span class="ln">    h = msg["header"]</span>
+<span class="ln">    print("---")</span>
+<span class="ln">    print(f"header: stamp: sec={h['stamp']['sec']} nanosec={h['stamp']['nanosec']:,}".replace(",", "") + f"  frame_id: {h['frame_id']}")</span>
+<span class="ln">    for campo in ("angle_min", "angle_max", "angle_increment", "time_increment", "scan_time", "range_min", "range_max"):</span>
+<span class="ln">        print(f"{campo}: {msg[campo]:.6f}")</span>
+<span class="ln">    r = msg["ranges"]</span>
+<span class="ln">    validos = r[r &lt; msg["range_max"]]</span>
+<span class="ln">    print(f"ranges: {len(r)} valores; menor {r.min():.2f} m (rayo {int(r.argmin())}), "</span>
+<span class="ln">          f"{len(r) - len(validos)} en lectura máxima ({msg['range_max']:.1f} m)")</span>
+<span class="ln">    print(f"        frente {r[0]:.2f} m, izquierda {r[90]:.2f} m, atrás {r[180]:.2f} m, derecha {r[270]:.2f} m")</span>
+<span class="ln">    print(f"intensities: {len(msg['intensities'])} valores")</span>
+<span class="ln">    if completo:</span>
+<span class="ln">        print("ranges:", np.round(r, 2).tolist())</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    completo = "--completo" in sys.argv</span>
+<span class="ln">    segs = segmentos()</span>
+<span class="ln">    rng = np.random.default_rng(42)</span>
+<span class="ln">    pose = (CASA["base"][0], CASA["base"][1], CASA["base"][2])</span>
+<span class="ln">    dt = 1.0 / ROBOT["hz_control"]  # el control corre a 20 Hz</span>
+<span class="ln">    t = 0.0</span>
+<span class="ln">    sellos = []</span>
+<span class="ln">    siguiente = 0.0</span>
+<span class="ln">    while len(sellos) &lt; 6:</span>
+<span class="ln">        if t &gt;= siguiente - 1e-9:  # el lidar publica cada 0,2 s</span>
+<span class="ln">            mostrar(laserscan(pose, t, rng), completo)</span>
+<span class="ln">            sellos.append(t)</span>
+<span class="ln">            siguiente += 1.0 / HZ_LIDAR</span>
+<span class="ln">        pose = mover(pose, 0.2, 0.0, dt)</span>
+<span class="ln">        t += dt</span>
+<span class="ln">    print("---")</span>
+<span class="ln">    periodo = (sellos[-1] - sellos[0]) / (len(sellos) - 1)</span>
+<span class="ln">    print(f"{len(sellos)} mensajes; periodo medio {periodo:.3f} s, o sea {1 / periodo:.1f} Hz "</span>
+<span class="ln">          f"(lo que daría `ros2 topic hz /scan`). Pose: x={pose[0]:.2f} y={pose[1]:.2f} m")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 74 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Con el entorno activado, ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python scan_falso.py</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python scan_falso.py --completo</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Cambia <code>0.2</code> por <code>0.0</code> en <code>mover(pose, 0.2, 0.0, dt)</code> y mira cómo cambian <code>frente</code> y <code>atrás</code> entre un mensaje y el siguiente.</span></li></ol><p><b>Qué observar:</b> el primer mensaje trae el <code>frame_id</code> <code>laser</code>, <code>angle_increment</code> 0,017453 (un grado) y <code>scan_time</code> 0,2 s, y lo que ve el lidar desde la base: frente 4,61 m (el sofá), izquierda 0,51 m, atrás 0,33 m y derecha 4,49 m (con el ruido de 2 cm), con 20 de los 360 rayos en la lectura máxima de 6,0 m. Al final, el periodo entre mensajes es 0,200 s, o sea 5,0 Hz: es la cifra que mostraría <code>ros2 topic hz /scan</code>. Con la aspiradora quieta (paso 3) los rangos casi no cambian; en movimiento, <code>frente</code> baja unos 4 cm por mensaje, que es lo que avanza en 0,2 s a 0,2 m/s.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Instala ROS 2 sin contenedores y corre el simulador de TurtleBot</h3></div><p>ROS 2 se instala sin Docker de dos maneras: con <b>RoboStack</b> y <b>pixi</b> (un administrador de paquetes que instala todo dentro de una carpeta, en Windows, macOS o Linux) o con <b>apt</b> en Ubuntu. No pide cuentas. En Windows, RoboStack pide Visual Studio 2022 con herramientas de C++, y no se mezcla con un ROS instalado por apt. El simulador es <b>TurtleBot3</b>, un robot móvil didáctico de ROBOTIS, con ruedas y lidar, que corre en <b>Gazebo</b> (un simulador de robots con física y sensores simulados; se explica más abajo, en «Simular con Gazebo y otros simuladores abiertos»), con paquetes para Lyrical Luth tanto en RoboStack como en apt. La descarga es grande, del orden de gigabytes. Los comandos son los de la documentación oficial (<a href="https://robostack.github.io/GettingStarted.html" target="_blank" rel="noopener">RoboStack</a>, <a href="https://docs.ros.org/en/lyrical/Get-Started/Installation/Ubuntu-Install-Debs.html" target="_blank" rel="noopener">apt</a>, <a href="https://emanual.robotis.com/docs/en/platform/turtlebot3/simulation/" target="_blank" rel="noopener">TurtleBot3</a>). Si un paso falla, la referencia es la documentación oficial, en esos enlaces.</p><ol class="steps"><li><span>Instala pixi, cierra y vuelve a abrir la terminal, y crea el espacio de trabajo:</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac">macOS</button><button type="button" role="tab" data-so="linux">Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>winget install prefix-dev.pixi</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-c"># cierra y abre la terminal</div><div class="cmd-l"><code>pixi init ros_ws --channel https://prefix.dev/robostack-lyrical</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd ros_ws</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac"><div class="cmd-l"><code>curl -fsSL https://pixi.sh/install.sh | bash</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-c"># cierra y abre la terminal</div><div class="cmd-l"><code>pixi init ros_ws --channel https://prefix.dev/robostack-lyrical</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd ros_ws</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-c"># En un Mac con Intel, cambia osx-arm64 por osx-64 en las dos líneas siguientes</div><div class="cmd-l"><code>pixi workspace platform add osx-latest=osx-arm64 --osx 14</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pixi workspace platform rm osx-arm64</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="linux"><div class="cmd-l"><code>curl -fsSL https://pixi.sh/install.sh | bash</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-c"># cierra y abre la terminal</div><div class="cmd-l"><code>pixi init ros_ws --channel https://prefix.dev/robostack-lyrical</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd ros_ws</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Agrega ROS 2 y el simulador:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>pixi add ros-lyrical-desktop</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pixi add ros-lyrical-turtlebot3-gazebo</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pixi shell</code><button type="button" class="copiar">Copiar</button></div></div></div><p>En Ubuntu 26.04 puedes saltarte pixi: agrega el repositorio de ROS como dice la documentación oficial y corre lo siguiente, que hace lo mismo:</p><div class="cmds"><div class="cmd-panel" data-so="linux"><p class="cmd-nota">Linux (Ubuntu, en lugar de pixi)</p><div class="cmd-l"><code>sudo apt install ros-lyrical-desktop ros-lyrical-turtlebot3-gazebo</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source /opt/ros/lyrical/setup.bash</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Dentro de la terminal de pixi, prueba que ROS 2 funciona con el par de nodos de ejemplo (el primero en esta terminal, el segundo en otra que también abra <code>pixi shell</code> en <code>ros_ws</code>):</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>ros2 run demo_nodes_cpp talker</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 run demo_nodes_cpp listener</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="4" style="counter-reset:st 3"><li><span>Detén los dos con Ctrl+C. En una terminal con <code>pixi shell</code>, elige el modelo de robot y lanza el mundo del simulador (se abre la ventana de Gazebo, el simulador):</span></li></ol><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>$env:TURTLEBOT3_MODEL = "burger"</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>export TURTLEBOT3_MODEL=burger</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 launch turtlebot3_gazebo turtlebot3_world.launch.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="5" style="counter-reset:st 4"><li><span>En otra terminal con <code>pixi shell</code> (y en macOS y Linux con <code>export TURTLEBOT3_MODEL=burger</code> otra vez), lista lo que corre y mira el lidar. Ojo: <code>ros2 topic hz /scan</code> sigue midiendo hasta que lo detengas con Ctrl+C (igual que <code>ros2 topic echo</code> sin <code>--once</code>):</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>ros2 node list</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 topic list</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 topic info /scan</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 topic hz /scan</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 topic echo --once /scan</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>ros2 interface show sensor_msgs/msg/LaserScan</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> <code>ros2 topic hz /scan</code> debe dar <b>unos 5 Hz</b>, el ritmo que el modelo del TurtleBot3 Burger fija para su lidar, y <code>ros2 topic info /scan</code> el tipo <code>sensor_msgs/msg/LaserScan</code>, el mismo del nodo <code>lidar</code> de la aspiradora. En el mensaje de <code>echo</code> mira <code>angle_increment</code> (un grado, 360 rayos), <code>range_min</code> 0,12 y <code>range_max</code>: 3,5 m en el simulador, no los 6,0 m de la aspiradora. En <code>ros2 topic list</code> busca <code>/odom</code>, <code>/cmd_vel</code> y <code>/tf</code>, los nombres del grafo del laboratorio (en la rama principal de <code>turtlebot3_simulations</code> el puente de <code>/cmd_vel</code> usa <code>TwistStamped</code>, con marca de tiempo, y no <code>Twist</code>; confírmalo con <code>ros2 topic info /cmd_vel</code>). Si Gazebo no abre ventana en tu máquina, el resto de los comandos funciona con el simulador sin interfaz, y el script de la práctica anterior sigue siendo tu salida.</p></div></section>
+<section><h2>tf2: el árbol de transformaciones en vivo</h2><div class="analogia"><b>Imagínalo así</b><p>Un edificio, una sala y una silla. Para saber dónde está la silla en el edificio sumas la posición de la sala y la de la silla en la sala. Y para saber dónde está la puerta vista desde la silla recorres la misma cadena al revés.</p></div><div class="prose"><p>El <a href="02-posiciones-y-giros.html">capítulo 2</a> dijo que toda pose es una transformación entre marcos y que las transformaciones se componen multiplicando. <b>tf2</b> (<i>transform library 2</i>) es ese mismo árbol, pero vivo: cada nodo publica en <code>/tf</code> el tramo que conoce, con su marca de tiempo, y cualquiera puede preguntar por la transformada entre dos marcos cualesquiera; tf2 recorre el árbol y multiplica. Las convenciones salen de dos <b>REP</b> (<i>ROS Enhancement Proposal</i>, propuesta de mejora de ROS): <a href="https://reps.openrobotics.org/rep-0103/" target="_blank" rel="noopener">REP 103</a> (unidades en metros y radianes, <span class="math">x</span> adelante, <span class="math">y</span> a la izquierda, <span class="math">z</span> arriba, ángulos antihorarios) y <a href="https://reps.openrobotics.org/rep-0105/" target="_blank" rel="noopener">REP 105</a> (los marcos <code>map</code>, <code>odom</code> y <code>base_link</code>).</p></div><figure class="fig fig-esquema" id="12-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="El árbol de transformaciones de la aspiradora. El marco map es la raíz, y de él cuelga odom mediante una transformada que publica amcl a unos 5 Hz y que salta cuando corrige. De odom cuelga base_link, con una transformada que publica la odometría a 20 Hz y que es suave pero se desvía. De base_link cuelga laser, 9 centímetros arriba, con una transformada fija que viene del modelo del robot. Ejemplo con números: la aspiradora está en x 1,5 y 0,5 con rumbo de 90 grados en odom, map a odom suma 0,5 y 0,5, así que está en 2,0 y 1,0 en map; un punto a 1 metro frente al lidar queda en x 2,0 y 2,0 del mapa." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f12diagrama4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f12diagrama4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f12diagrama4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL ÁRBOL tf: map → odom → base_link → laser</text>
+<rect x="60" y="58" width="130" height="44" rx="22" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.2"/>
+<text x="125.0" y="84.0" class="t t-s t-b t-mono" text-anchor="middle">map</text>
+<rect x="60" y="168" width="130" height="44" rx="22" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.2"/>
+<text x="125.0" y="194.0" class="t t-s t-b t-mono" text-anchor="middle">odom</text>
+<rect x="60" y="278" width="130" height="44" rx="22" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.2"/>
+<text x="125.0" y="304.0" class="t t-s t-b t-mono" text-anchor="middle">base_link</text>
+<rect x="60" y="388" width="130" height="44" rx="22" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2.2"/>
+<text x="125.0" y="414.0" class="t t-s t-b t-mono" text-anchor="middle">laser</text>
+<path d="M125 102L125 168" class="ln" style="stroke-width:2.4;stroke:var(--warm)" marker-end="url(#f12diagrama4-w)"/>
+<rect x="215" y="113.0" width="245" height="44" rx="6" class="caja" style="fill:var(--card)"/>
+<text x="337.5" y="131.0" class="t t-s t-b" text-anchor="middle">amcl · unos 5 Hz</text>
+<text x="337.5" y="147.0" class="t t-xs t-m" text-anchor="middle">salta cuando corrige; sigue al mapa</text>
+<path d="M215 135.0L130 135.0" class="ln ln-d" style="stroke-width:1.2;stroke:var(--warm)"/>
+<path d="M125 212L125 278" class="ln" style="stroke-width:2.4;stroke:var(--accent)" marker-end="url(#f12diagrama4-a)"/>
+<rect x="215" y="223.0" width="245" height="44" rx="6" class="caja" style="fill:var(--card)"/>
+<text x="337.5" y="241.0" class="t t-s t-b" text-anchor="middle">odometria · 20 Hz</text>
+<text x="337.5" y="257.0" class="t t-xs t-m" text-anchor="middle">suave pero se desvía con el tiempo</text>
+<path d="M215 245.0L130 245.0" class="ln ln-d" style="stroke-width:1.2;stroke:var(--accent)"/>
+<path d="M125 322L125 388" class="ln" style="stroke-width:2.4;stroke:var(--good)" marker-end="url(#f12diagrama4-g)"/>
+<rect x="215" y="333.0" width="245" height="44" rx="6" class="caja" style="fill:var(--card)"/>
+<text x="337.5" y="351.0" class="t t-s t-b" text-anchor="middle">robot_state_publisher · fija</text>
+<text x="337.5" y="367.0" class="t t-xs t-m" text-anchor="middle">9 cm arriba, del modelo del robot</text>
+<path d="M215 355.0L130 355.0" class="ln ln-d" style="stroke-width:1.2;stroke:var(--good)"/>
+<rect x="470" y="60" width="370" height="350" rx="10" class="caja" style="fill:none"/>
+<text x="655" y="86" class="t t-xs t-b t-m" text-anchor="middle">UN EJEMPLO CON NÚMEROS</text>
+<text x="490" y="120" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">odom → base_link</text>
+<text x="650" y="120" class="t t-xs t-mono" text-anchor="start">(1,5; 0,5) y 90°</text>
+<text x="490" y="144" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">map → odom</text>
+<text x="650" y="144" class="t t-xs t-mono" text-anchor="start">(0,5; 0,5) y 0°</text>
+<text x="490" y="168" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">base_link → laser</text>
+<text x="650" y="168" class="t t-xs t-mono" text-anchor="start">(0; 0) y 0° (9 cm de altura)</text>
+<text x="490" y="208" class="t t-xs" text-anchor="start">Pose en el mapa: (1,5 + 0,5; 0,5 + 0,5) = (2,0; 1,0), 90°</text>
+<text x="490" y="240" class="t t-xs" text-anchor="start">Un punto a 1 m frente al lidar, en el marco laser: (1; 0)</text>
+<text x="490" y="262" class="t t-xs t-mono" text-anchor="start">En el marco del robot gira 90°:  (0; 1)</text>
+<text x="490" y="284" class="t t-xs t-mono" text-anchor="start">En el mapa se suma la posición:  (2,0; 2,0)</text>
+<text x="490" y="326" class="t t-xs t-b" text-anchor="start">Se multiplican las transformaciones:</text>
+<text x="490" y="346" class="t t-xs t-mono" text-anchor="start">T(map←laser) = T(map←odom) · T(odom←base)</text>
+<text x="490" y="362" class="t t-xs t-mono" text-anchor="start">                · T(base←laser)</text>
+<text x="490" y="392" class="t t-xs t-m" text-anchor="start">Quien consulta el árbol no sabe quién publica cada tramo.</text>
+</svg></div><figcaption><b>El árbol tf de la aspiradora.</b> <code>map</code> es la raíz; <code>amcl</code> publica <code>map → odom</code> a unos 5 Hz; la odometría publica <code>odom → base_link</code> a 20 Hz; <code>base_link → laser</code> es fija (9 cm arriba) y sale del modelo del robot. A la derecha, un ejemplo con números: la aspiradora está en (1,5; 0,5) a 90° en <code>odom</code> y <code>map → odom</code> suma (0,5; 0,5), así que en el mapa está en (2,0; 1,0); un punto a 1 m frente al lidar queda en (2,0; 2,0).</figcaption></figure><div class="prose"><p>¿Por qué hay dos marcos de «mundo», <code>map</code> y <code>odom</code>? Cada uno tiene un defecto que el otro cubre:</p><ul><li><code>odom → base_link</code> es <b>suave</b>: la odometría integra las ruedas y nunca salta, ideal para el controlador. Pero se <b>desvía</b> con el tiempo (<a href="06-sensores-y-actuadores.html">capítulo 6</a>).</li><li><code>map → base_link</code> es <b>correcta a largo plazo</b>: sale de comparar el lidar con el mapa. Pero <b>salta</b> cada vez que el filtro corrige.</li></ul><p>La solución es no publicar <code>map → base_link</code> directamente. <code>amcl</code> estima la pose en el mapa, <span class="math">T_{map}^{base}</span>, y la odometría da la de <code>odom</code>, <span class="math">T_{odom}^{base}</span>. Lo que <code>amcl</code> publica es la transformada que lleva <code>odom</code> al mapa:</p><div class="math-display">T_{map}^{odom} = T_{map}^{base}\,\bigl(T_{odom}^{base}\bigr)^{-1}</div><p>y tf2 recupera la pose en el mapa componiendo: <span class="math">T_{map}^{base} = T_{map}^{odom}\,T_{odom}^{base}</span>. Con los números de la figura (el robot está en (2,0; 1,0) a 90° según <code>amcl</code> y en (1,5; 0,5) a 90° según la odometría) las dos rotaciones son iguales y se cancelan, y la corrección es solo la traslación (0,5; 0,5) sin giro. Mientras <code>amcl</code> no corrija, <code>map → odom</code> queda quieta y la aspiradora se mueve suave; cuando corrige, <b>cambia <code>map → odom</code> y no el tramo que consume el controlador</b>, de modo que la pose se entera del salto de una forma ordenada. Es la idea del <a href="09-filtro-de-particulas.html">capítulo 9</a> hecha mensaje.</p><p>La cadena completa del lidar al mapa es <span class="math">T_{map}^{laser} = T_{map}^{odom}\,T_{odom}^{base}\,T_{base}^{laser}</span>. Con el punto <span class="math">p_{laser} = (1;\ 0)</span> del ejemplo, a 1 m frente al lidar:</p><ol class="steps"><li><span><code>base_link → laser</code> es la identidad en el plano (solo hay 9 cm de altura), así que el punto es <span class="math">(1;\ 0)</span> en <code>base_link</code>.</span></li><li><span><code>odom → base_link</code> gira 90°: <span class="math">R(90°)\,(1;\ 0)^\top = (0;\ 1)</span>, y suma (1,5; 0,5): <span class="math">(1{,}5;\ 1{,}5)</span> en <code>odom</code>.</span></li><li><span><code>map → odom</code> suma (0,5; 0,5): el punto queda en <span class="math">(2{,}0;\ 2{,}0)</span> en el mapa. Mira la figura: está 1 m por encima de la aspiradora, que mira hacia +y.</span></li></ol><p>Dos detalles hacen práctico a tf2. El árbol guarda un <b>historial</b> (unos 10 s por omisión): al preguntar «dónde estaba el robot cuando el lidar tomó este barrido» se pide la transformada <b>en esa marca de tiempo</b>, por eso cada <code>header</code> lleva su <code>stamp</code>. Y cada marco tiene <b>un solo padre</b>: dos nodos no pueden publicar el mismo tramo, así que <code>amcl</code> publica <code>map → odom</code> y no <code>odom → base_link</code>, que es de la odometría.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Mira el árbol de transformaciones del simulador con <code>view_frames</code></h3></div><p>Necesitas la instalación y el simulador de la práctica anterior (carpeta <code>ros_ws</code>, con <code>pixi shell</code> y el mundo de TurtleBot3 en marcha). <code>view_frames</code> dibuja el árbol con Graphviz: si no lo tienes, <code>pixi add graphviz</code>.</p><ol class="steps"><li><span>En una terminal con <code>pixi shell</code> en <code>ros_ws</code>, con el simulador corriendo, escucha <code>/tf</code> unos segundos y dibuja el árbol (se guarda en la carpeta actual, en un archivo <code>frames_&lt;fecha&gt;.pdf</code>):</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>ros2 run tf2_tools view_frames</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Pregunta por una transformada concreta, la que cuenta dónde está el robot (<code>base_footprint</code>, el marco pegado al piso) respecto de su punto de partida. Sigue imprimiendo hasta que lo cortes con Ctrl+C:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>ros2 run tf2_ros tf2_echo odom base_footprint</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre RViz (<i>ROS visualization</i>, el visor 3D de ROS) y, en «Fixed Frame», elige <code>odom</code>; agrega «<b>TF</b>» (<i>transform</i>: los marcos) y «LaserScan» con el tema <code>/scan</code>:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>ros2 run rviz2 rviz2</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> el PDF muestra una cadena de marcos que empieza en <code>odom</code> y llega hasta el lidar, con <code>base_footprint</code> y <code>base_link</code>: los marcos del <a href="02-posiciones-y-giros.html">capítulo 2</a>, hechos tema de ROS. En el simulador no corre <code>amcl</code>, así que <b>no hay <code>map</code></b> (con Nav2 aparecería encima de <code>odom</code>, con el tramo <code>map → odom</code> de la fórmula). Mueve el robot y mira cómo la traslación de <code>tf2_echo</code> cambia con suavidad, sin saltos. En RViz, las cruces de <code>/scan</code> quedan fijas sobre las paredes cuando el robot gira: tf2 aplica la transformada de la marca de tiempo del barrido.</p></div></section>
+<section><h2>La pila de navegación (Nav2): mapa, localización, planificador y controlador</h2><div class="analogia"><b>Imagínalo así</b><p>Un taxi. El pasajero dice una dirección (la meta). El despachador decide el orden: primero pedir la ruta, luego manejar, y si el camino está cerrado, retroceder o esperar. Uno dibuja la ruta, otro gira el volante y otro dice dónde cree que está el coche.</p></div><div class="prose"><p><b>Nav2</b> (<i>Navigation 2</i>) es el sistema de navegación autónoma de ROS 2, de código abierto y mantenido por la comunidad (el artículo que lo describe es <a href="https://arxiv.org/abs/2003.00368" target="_blank" rel="noopener">Macenski y colaboradores, «The Marathon 2: A Navigation System», 2020</a>). Junta las piezas de los capítulos 7 a 11 y las corre como nodos. La documentación de hoy lista Lyrical Luth entre las distribuciones con soporte activo. Los nombres de sus piezas, con su equivalente en el curso:</p><ul><li><b><code>map_server</code></b>: publica <code>/map</code>, un <code>OccupancyGrid</code> como el del <a href="10-mapeo-y-slam.html">capítulo 10</a>. Para construir el mapa, en vez de cargarlo, se usa un nodo de mapeo y localización simultáneos (<i>SLAM</i>, <i>Simultaneous Localization And Mapping</i>) como <code>slam_toolbox</code>.</li><li><b><code>amcl</code></b> (<i>adaptive Monte Carlo localization</i>): la localización de Monte Carlo del <a href="09-filtro-de-particulas.html">capítulo 9</a>, con partículas adaptativas (KLD, <i>Kullback-Leibler distance</i>). Se suscribe a <code>/scan</code>, <code>/map</code> e <code>initialpose</code> (la pose inicial que se le da a mano), toma la odometría de la transformada <code>odom → base_link</code> en <code>/tf</code> (no del tema <code>/odom</code>) y publica <code>map → odom</code>.</li><li><b><code>planner_server</code></b>: el <b>planificador</b> global del <a href="11-planificacion-de-movimiento.html">capítulo 11</a>. Los complementos (<i>plugins</i>) de la documentación son NavFn (Dijkstra o A\<i>), Smac (con A\</i> híbrido y retículas de estados) y Theta\<i>. Planea sobre el <b>mapa de costos global</b> (*costmap</i>): la rejilla con los muebles inflados por el radio del robot, 0,17 m en la aspiradora.</li><li><b><code>controller_server</code></b>: el <b>controlador</b> local. Complementos: DWB (la ventana dinámica del capítulo 11), Regulated Pure Pursuit (la persecución pura del <a href="07-control.html">capítulo 7</a>, con la velocidad regulada por curvatura y proximidad), MPPI (<i>model predictive path integral</i>) y otros. Sigue la ruta sobre un <b>mapa de costos local</b>, una ventana alrededor del robot que se actualiza con <code>/scan</code> y publica <code>/cmd_vel</code>.</li><li><b><code>behavior_server</code></b> (giros, retrocesos, esperas) y <b><code>smoother_server</code></b> (suaviza la ruta).</li><li><b><code>bt_navigator</code></b>: el director, que corre un <b>árbol de comportamiento</b> (<i>behavior tree</i>): un árbol de condiciones y acciones que dice «calcula la ruta; sigue la ruta; si falla, borra los costos, gira, retrocede y reintenta».</li><li><b><code>velocity_smoother</code></b> y <b><code>collision_monitor</code></b>: entre el controlador y los motores, suavizan las velocidades y frenan si algo aparece muy cerca.</li><li><b><code>lifecycle_manager</code></b>: enciende los nodos en orden, porque son <b>de ciclo de vida</b> (<i>lifecycle nodes</i>): tienen estados (sin configurar, inactivo, activo, finalizado) y no trabajan hasta que el administrador los activa.</li></ul></div><figure class="fig fig-arquitectura" id="12-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 520" style="min-width:760px" role="img" aria-label="La pila de navegación Nav2 con los nombres del curso. Una meta llega por la acción NavigateToPose al navegador de árboles de comportamiento (bt_navigator), que coordina cuatro servidores: el servidor de planificación (el planificador del curso) que calcula la ruta sobre el mapa de costos global, el servidor de control (el controlador) que sigue la ruta con el mapa de costos local y publica cmd_vel, el servidor de comportamientos de recuperación (girar, retroceder, esperar) y el suavizador. Abajo, el servidor de mapa publica map, amcl publica la transformada map a odom a partir de scan, map y la odometría que viaja en tf, y el administrador de ciclo de vida enciende los nodos en orden. cmd_vel pasa por el suavizador de velocidad y el monitor de colisiones antes de llegar a los motores." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f12diagrama5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f12diagrama5-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f12diagrama5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA PILA DE NAV2: DE «IR A LA COCINA» A /cmd_vel</text>
+<rect x="300" y="40" width="260" height="40" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="430.0" y="56.0" class="t t-s t-b" text-anchor="middle">Meta: ir a la cocina</text>
+<text x="430.0" y="72.0" class="t t-xs t-m" text-anchor="middle">RViz, una app, o la misión</text>
+<rect x="255" y="120" width="350" height="56" rx="8" class="caja" style="fill:var(--accent-soft);stroke:var(--accent);stroke-width:2.4"/>
+<text x="430.0" y="144.0" class="t t-s t-b t-mono" text-anchor="middle">bt_navigator</text>
+<text x="430.0" y="160.0" class="t t-xs" text-anchor="middle">árbol de comportamiento: planear, seguir, recuperar</text>
+<path d="M430 80L430 118" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama5-a)"/>
+<text x="440" y="102" class="t t-xs t-m" text-anchor="start">acción NavigateToPose</text>
+<rect x="20" y="240" width="160" height="66" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="100.0" y="261.0" class="t t-s t-b t-mono" text-anchor="middle">planner_server</text>
+<text x="100.0" y="277.0" class="t t-xs" text-anchor="middle">el planificador</text>
+<text x="100.0" y="293.0" class="t t-xs" text-anchor="middle">ComputePathToPose</text>
+<path d="M347.5 176L100 238" class="ln" style="stroke-width:1.6;stroke:var(--accent)" marker-end="url(#f12diagrama5-a)"/>
+<rect x="240" y="240" width="160" height="66" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="320.0" y="261.0" class="t t-s t-b t-mono" text-anchor="middle">smoother_server</text>
+<text x="320.0" y="277.0" class="t t-xs" text-anchor="middle">suaviza la ruta</text>
+<text x="320.0" y="293.0" class="t t-xs" text-anchor="middle">SmoothPath</text>
+<path d="M402.5 176L320 238" class="ln" style="stroke-width:1.6;stroke:var(--accent)" marker-end="url(#f12diagrama5-a)"/>
+<rect x="460" y="240" width="160" height="66" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="540.0" y="261.0" class="t t-s t-b t-mono" text-anchor="middle">behavior_server</text>
+<text x="540.0" y="277.0" class="t t-xs" text-anchor="middle">recuperaciones</text>
+<text x="540.0" y="293.0" class="t t-xs" text-anchor="middle">Spin, BackUp, Wait</text>
+<path d="M457.5 176L540 238" class="ln" style="stroke-width:1.6;stroke:var(--accent)" marker-end="url(#f12diagrama5-a)"/>
+<rect x="680" y="240" width="160" height="66" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="760.0" y="261.0" class="t t-s t-b t-mono" text-anchor="middle">controller_server</text>
+<text x="760.0" y="277.0" class="t t-xs" text-anchor="middle">el controlador</text>
+<text x="760.0" y="293.0" class="t t-xs" text-anchor="middle">FollowPath</text>
+<path d="M512.5 176L760 238" class="ln" style="stroke-width:1.6;stroke:var(--accent)" marker-end="url(#f12diagrama5-a)"/>
+<rect x="20" y="340" width="160" height="50" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="100.0" y="361.0" class="t t-s t-b" text-anchor="middle">costmap global</text>
+<text x="100.0" y="377.0" class="t t-xs t-m" text-anchor="middle">estático + obstáculos + inflado</text>
+<path d="M100 340L100 308" class="ln" style="stroke-width:1.6;stroke:var(--good)" marker-end="url(#f12diagrama5-g)"/>
+<rect x="20" y="420" width="160" height="44" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="100.0" y="438.0" class="t t-s t-b t-mono" text-anchor="middle">map_server</text>
+<text x="100.0" y="454.0" class="t t-xs t-m" text-anchor="middle">publica /map</text>
+<path d="M100 420L100 392" class="ln" style="stroke-width:1.6;stroke:var(--good)" marker-end="url(#f12diagrama5-g)"/>
+<rect x="460" y="340" width="160" height="50" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="540.0" y="361.0" class="t t-s t-b" text-anchor="middle">costmap local</text>
+<text x="540.0" y="377.0" class="t t-xs t-m" text-anchor="middle">ventana que sigue al robot</text>
+<path d="M620 352L705 308" class="ln" style="stroke-width:1.6;stroke:var(--good)" marker-end="url(#f12diagrama5-g)"/>
+<rect x="228" y="330" width="190" height="150" rx="10" class="caja" style="fill:none;stroke-dasharray:6 4"/>
+<text x="323" y="350" class="t t-xs t-b t-m" text-anchor="middle">Sostienen al resto</text>
+<rect x="240" y="362" width="166" height="44" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="323.0" y="380.0" class="t t-s t-b t-mono" text-anchor="middle">amcl</text>
+<text x="323.0" y="396.0" class="t t-xs t-m" text-anchor="middle">/scan + /map + odom (/tf)</text>
+<rect x="240" y="418" width="166" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:1.6"/>
+<text x="323.0" y="440.0" class="t t-s t-b t-mono" text-anchor="middle">lifecycle_manager</text>
+<text x="323.0" y="456.0" class="t t-xs t-m" text-anchor="middle">enciende los nodos en orden</text>
+<path d="M760 306L760 398" class="ln" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#f12diagrama5-w)"/>
+<text x="770" y="350" class="t t-xs t-mono" text-anchor="start">/cmd_vel</text>
+<rect x="660" y="400" width="190" height="46" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="755.0" y="419.0" class="t t-s t-b t-mono" text-anchor="middle">velocity_smoother</text>
+<text x="755.0" y="435.0" class="t t-xs t-m" text-anchor="middle">collision_monitor</text>
+<path d="M755 446L755 470" class="ln" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#f12diagrama5-w)"/>
+<rect x="690" y="472" width="130" height="36" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="755.0" y="494.0" class="t t-s t-b" text-anchor="middle">motores</text>
+</svg></div><figcaption><b>La pila de Nav2 con los nombres del curso.</b> Una meta llega por la acción <code>NavigateToPose</code> al <code>bt_navigator</code>, que le pide a cuatro servidores el trabajo: <code>planner_server</code> (el planificador, sobre el costmap global), <code>controller_server</code> (el controlador, sobre el costmap local), <code>behavior_server</code> (recuperaciones) y <code>smoother_server</code>. <code>map_server</code>, <code>amcl</code> y <code>lifecycle_manager</code> sostienen el resto. El resultado sale por <code>/cmd_vel</code>.</figcaption></figure><div class="prose"><p>Cada servidor expone una <b>acción</b>, y el navegador es su cliente. El usuario manda la meta a <code>NavigateToPose</code> desde RViz o desde una app; si el controlador no logra avanzar, el árbol decide qué recuperación probar. Cada pieza se reemplaza sin tocar el resto. Para verlo completo, <a href="https://docs.nav2.org/rolling/getting_started/quickstart/quickstart/" target="_blank" rel="noopener">el inicio rápido de Nav2</a> lanza <code>ros2 launch nav2_bringup tb3_simulation_launch.py</code> con <code>headless:=False</code>; en RViz se marca la pose inicial con «2D Pose Estimate» y la meta con el botón de navegación.</p></div><figure class="fig fig-flujo" id="12-diagrama-7"><div class="lienzo"><svg viewBox="0 0 1090 770" style="min-width:760px" role="img" aria-label="Diagrama de secuencia de una navegación en Nav2. Participantes: la app o RViz, bt_navigator, planner_server, controller_server y behavior_server. Uno: la app manda la meta, la cocina, a bt_navigator con la acción NavigateToPose. Dos: bt_navigator le pide la ruta a planner_server con ComputePathToPose. Tres: planner_server devuelve la ruta. Cuatro: bt_navigator pide seguirla a controller_server con FollowPath. Cinco: controller_server informa avances. Seis: falla, no logra avanzar. Siete: bt_navigator pide una recuperación a behavior_server, que borra costos, espera, gira y retrocede. Ocho: behavior_server avisa que terminó. Nueve y diez: bt_navigator vuelve a pedir la ruta y planner_server devuelve una nueva. Once: de nuevo FollowPath. Doce: controller_server informa éxito. Trece: bt_navigator informa a la app que la meta se cumplió. El tiempo corre hacia abajo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama7-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f12diagrama7-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f12diagrama7-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">UNA NAVEGACIÓN EN NAV2: META, RUTA, SEGUIMIENTO Y RECUPERACIÓN</text>
+<rect x="28" y="38" width="144" height="46" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="100" y="58" class="t t-s t-b t-mono" text-anchor="middle">RViz o la app</text>
+<text x="100" y="75" class="t t-xs t-m" text-anchor="middle">quien manda la meta</text>
+<path d="M100 84L100 740" class="vida"/>
+<rect x="228" y="38" width="144" height="46" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="300" y="58" class="t t-s t-b t-mono" text-anchor="middle">bt_navigator</text>
+<text x="300" y="75" class="t t-xs t-m" text-anchor="middle">el director</text>
+<path d="M300 84L300 740" class="vida"/>
+<rect x="428" y="38" width="144" height="46" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="500" y="58" class="t t-s t-b t-mono" text-anchor="middle">planner_server</text>
+<text x="500" y="75" class="t t-xs t-m" text-anchor="middle">planificador</text>
+<path d="M500 84L500 740" class="vida"/>
+<rect x="628" y="38" width="144" height="46" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="700" y="58" class="t t-s t-b t-mono" text-anchor="middle">controller_server</text>
+<text x="700" y="75" class="t t-xs t-m" text-anchor="middle">controlador</text>
+<path d="M700 84L700 740" class="vida"/>
+<rect x="808" y="38" width="144" height="46" rx="8" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<text x="880" y="58" class="t t-s t-b t-mono" text-anchor="middle">behavior_server</text>
+<text x="880" y="75" class="t t-xs t-m" text-anchor="middle">recuperaciones</text>
+<path d="M880 84L880 740" class="vida"/>
+<text x="112" y="105" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">① NavigateToPose</text>
+<text x="112" y="117" class="t t-xs t-m" text-anchor="start">meta: la cocina (6,5; 4,5)</text>
+<path d="M103 122L297 122" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama7-a)"/>
+<text x="312" y="151" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">② ComputePathToPose</text>
+<text x="312" y="163" class="t t-xs t-m" text-anchor="start">pide la ruta (acción)</text>
+<path d="M303 168L497 168" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama7-a)"/>
+<text x="312" y="197" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">③ ruta (Path)</text>
+<text x="312" y="209" class="t t-xs t-m" text-anchor="start">sobre el mapa de costos global</text>
+<path d="M497 214L303 214" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama7-g)"/>
+<text x="312" y="243" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">④ FollowPath</text>
+<text x="312" y="255" class="t t-xs t-m" text-anchor="start">pide seguir la ruta (acción)</text>
+<path d="M303 260L697 260" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama7-a)"/>
+<text x="312" y="289" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">⑤ avances</text>
+<text x="312" y="301" class="t t-xs t-m" text-anchor="start">distancia que falta, cada ciclo</text>
+<path d="M697 306L303 306" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama7-g)"/>
+<text x="312" y="335" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">⑥ falla: no logra avanzar</text>
+<text x="312" y="347" class="t t-xs t-m" text-anchor="start">el camino quedó bloqueado</text>
+<path d="M697 352L303 352" class="ln" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#f12diagrama7-w)"/>
+<text x="312" y="381" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">⑦ recuperación</text>
+<text x="312" y="393" class="t t-xs t-m" text-anchor="start">borra costos, gira, retrocede</text>
+<path d="M303 398L877 398" class="ln" style="stroke-width:2;stroke:var(--warm)" marker-end="url(#f12diagrama7-w)"/>
+<text x="312" y="427" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">⑧ listo</text>
+<text x="312" y="439" class="t t-xs t-m" text-anchor="start">la recuperación terminó</text>
+<path d="M877 444L303 444" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama7-g)"/>
+<text x="312" y="473" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">⑨ ComputePathToPose</text>
+<text x="312" y="485" class="t t-xs t-m" text-anchor="start">reintento: ruta nueva</text>
+<path d="M303 490L497 490" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama7-a)"/>
+<text x="312" y="519" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">⑩ ruta nueva</text>
+<path d="M497 536L303 536" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama7-g)"/>
+<text x="312" y="565" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">⑪ FollowPath</text>
+<text x="312" y="577" class="t t-xs t-m" text-anchor="start">sigue la ruta nueva</text>
+<path d="M303 582L697 582" class="ln" style="stroke-width:2;stroke:var(--accent)" marker-end="url(#f12diagrama7-a)"/>
+<text x="312" y="611" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">⑫ éxito</text>
+<text x="312" y="623" class="t t-xs t-m" text-anchor="start">llegó a la meta</text>
+<path d="M697 628L303 628" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama7-g)"/>
+<text x="112" y="657" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">⑬ resultado</text>
+<text x="112" y="669" class="t t-xs t-m" text-anchor="start">la meta se cumplió</text>
+<path d="M297 674L103 674" class="ln" style="stroke-width:2;stroke:var(--good)" marker-end="url(#f12diagrama7-g)"/>
+<path d="M970 96L970 222" class="ln" style="stroke-width:3;stroke:var(--muted)"/>
+<text x="980" y="163" class="t t-xs t-b t-m" text-anchor="start">PLANEAR</text>
+<path d="M970 234L970 314" class="ln" style="stroke-width:3;stroke:var(--muted)"/>
+<text x="980" y="278" class="t t-xs t-b t-m" text-anchor="start">SEGUIR</text>
+<path d="M970 326L970 452" class="ln" style="stroke-width:3;stroke:var(--muted)"/>
+<text x="980" y="386" class="t t-xs t-b t-m" text-anchor="start">FALLA Y</text>
+<text x="980" y="400" class="t t-xs t-b t-m" text-anchor="start">RECUPERA</text>
+<path d="M970 464L970 682" class="ln" style="stroke-width:3;stroke:var(--muted)"/>
+<text x="980" y="570" class="t t-xs t-b t-m" text-anchor="start">REINTENTO</text>
+<text x="980" y="584" class="t t-xs t-b t-m" text-anchor="start">Y LLEGADA</text>
+<text x="20" y="385" class="t t-xs t-m" transform="rotate(-90 20 385)" text-anchor="middle">EL TIEMPO CORRE HACIA ABAJO ↓</text>
+</svg></div><figcaption><b>Una navegación en Nav2, paso a paso.</b> Se lee de arriba abajo y cada flecha es un mensaje numerado. ①: la app o RViz manda la meta con la acción <code>NavigateToPose</code>. ②③: <code>bt_navigator</code> pide la ruta a <code>planner_server</code> (<code>ComputePathToPose</code>) y la recibe. ④⑤: le pide a <code>controller_server</code> que la siga (<code>FollowPath</code>) y recibe avances. ⑥⑦⑧: si el controlador no logra avanzar, el árbol de comportamiento llama a <code>behavior_server</code>, que borra los costos, gira o retrocede. ⑨ a ⑬: se vuelve a planear, se vuelve a seguir y llega el resultado. Naranja: falla y recuperación.</figcaption></figure></section>
+<section><h2>Simular con Gazebo y otros simuladores abiertos</h2><div class="analogia"><b>Imagínalo así</b><p>Un piloto aprende en un simulador de vuelo: puede estrellarse cien veces y probar una falla que en el aire sería peligrosa. El simulador no es el avión, y por eso el piloto confirma con el avión real. El del robot es igual.</p></div><div class="prose"><p>Un <b>simulador</b> da al robot un mundo con física, sensores simulados y actuadores que reciben las mismas órdenes que los reales. Si el simulador publica <code>/scan</code> y <code>/odom</code> y escucha <code>/cmd_vel</code>, <b>el resto de los nodos no sabe si habla con un robot o con un programa</b>: es el beneficio de la separación en nodos. Un puente (<i>bridge</i>) traduce los temas del simulador a temas de ROS; el del TurtleBot3 es un archivo con una entrada por tema.</p><p>Los simuladores abiertos más usados con ROS:</p><ul><li><b>Gazebo</b>, ahora el simulador «moderno» (<code>gz sim</code>, antes llamado Ignition), con la biblioteca de integración <code>ros_gz</code>. El anterior, <b>Gazebo Classic</b> (Gazebo 11), llegó al fin de su vida en enero de 2025: los tutoriales viejos lo usan y ya no se actualizan.</li><li><b>Webots</b>, de código abierto, con soporte para ROS 2 y modelos de muchos robots comerciales.</li><li><b>MuJoCo</b>, <b>PyBullet</b> y <b>NVIDIA Isaac Sim</b>, muy usados para brazos, robots con patas y aprendizaje por refuerzo, el último con GPU (<i>graphics processing unit</i>, tarjeta gráfica).</li></ul><p>El de los laboratorios del curso es un mundo 2D con un lidar de trazado de rayos; Gazebo agrega inercia, rozamiento y choques.</p><p>Un detalle sutil: el reloj del simulador puede ir más lento o más rápido que el real. Por eso publica <code>/clock</code> y los nodos se lanzan con <code>use_sim_time:=true</code>: su «ahora» pasa a ser el del simulador. Olvidar ese parámetro es una causa común de mensajes que «llegan del pasado»: tf2 descarta transformadas cuya marca no coincide con el reloj.</p></div></section>
+<section><h2>De la simulación al robot: brecha sim-real, tiempos y fallas</h2><div class="analogia"><b>Imagínalo así</b><p>Manejar en un videojuego y luego en la carretera: los controles son los mismos, pero hay baches, el volante tarda en responder y un choque cuesta de verdad.</p></div><div class="prose"><p>Esa diferencia se llama <b>brecha entre simulación y realidad</b> (<i>sim-to-real gap</i>). Casi nunca está en los algoritmos: está en lo que el simulador supone sin decirlo.</p></div><figure class="fig fig-comparacion" id="12-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 470" style="min-width:760px" role="img" aria-label="La brecha entre la simulación y el robot real, en seis filas. Sensores: el simulador da lecturas limpias y el robot real tiene ruido, huecos y reflejos. Tiempo: el simulador avanza a su ritmo y puede ir más rápido que el tiempo real; el robot real tiene latencias y relojes que se desfasan. Ruedas: sin deslizamiento en simulación y con patinaje en el piso real. Fallas: nada se desconecta en simulación y en el robot real se sueltan cables y se apagan nodos. Entorno: un mundo fijo contra personas, luz y puertas que cambian. Seguridad: en simulación se vuelve a empezar; en el robot real hay que detenerse con seguridad. A la derecha, cómo se cierra cada brecha." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f12diagrama6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">SIMULACIÓN CONTRA ROBOT REAL: SEIS BRECHAS Y CÓMO CERRARLAS</text>
+<rect x="20" y="44" width="130" height="30" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="85.0" y="63.0" class="t t-s t-b" text-anchor="middle">Qué cambia</text>
+<rect x="160" y="44" width="230" height="30" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="275.0" y="63.0" class="t t-s t-b" text-anchor="middle">En el simulador</text>
+<rect x="400" y="44" width="230" height="30" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="515.0" y="63.0" class="t t-s t-b" text-anchor="middle">En el robot real</text>
+<rect x="640" y="44" width="200" height="30" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="63.0" class="t t-s t-b" text-anchor="middle">Cómo se cierra</text>
+<rect x="20" y="86" width="130" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="85.0" y="116.0" class="t t-s t-b" text-anchor="middle">Sensores</text>
+<rect x="160" y="86" width="230" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="275.0" y="116.0" class="t t-s" text-anchor="middle">lecturas limpias o con ruido gaussiano</text>
+<rect x="400" y="86" width="230" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm)"/>
+<text x="515.0" y="116.0" class="t t-s" text-anchor="middle">ruido, huecos, reflejos, sol</text>
+<rect x="640" y="86" width="200" height="52" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="116.0" class="t t-s" text-anchor="middle">modelar el ruido medido</text>
+<rect x="20" y="148" width="130" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="85.0" y="178.0" class="t t-s t-b" text-anchor="middle">Tiempo</text>
+<rect x="160" y="148" width="230" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="275.0" y="178.0" class="t t-s" text-anchor="middle">un reloj perfecto; puede ir ×10</text>
+<rect x="400" y="148" width="230" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm)"/>
+<text x="515.0" y="178.0" class="t t-s" text-anchor="middle">latencias y relojes desfasados</text>
+<rect x="640" y="148" width="200" height="52" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="178.0" class="t t-s" text-anchor="middle">use_sim_time y medir retrasos</text>
+<rect x="20" y="210" width="130" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="85.0" y="240.0" class="t t-s t-b" text-anchor="middle">Ruedas</text>
+<rect x="160" y="210" width="230" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="275.0" y="240.0" class="t t-s" text-anchor="middle">sin deslizamiento</text>
+<rect x="400" y="210" width="230" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm)"/>
+<text x="515.0" y="240.0" class="t t-s" text-anchor="middle">patinan en alfombra y baldosa</text>
+<rect x="640" y="210" width="200" height="52" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="240.0" class="t t-s" text-anchor="middle">odometría + lidar (amcl)</text>
+<rect x="20" y="272" width="130" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="85.0" y="302.0" class="t t-s t-b" text-anchor="middle">Fallas</text>
+<rect x="160" y="272" width="230" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="275.0" y="302.0" class="t t-s" text-anchor="middle">nada se desconecta</text>
+<rect x="400" y="272" width="230" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm)"/>
+<text x="515.0" y="302.0" class="t t-s" text-anchor="middle">cables sueltos, nodos que caen</text>
+<rect x="640" y="272" width="200" height="52" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="302.0" class="t t-s" text-anchor="middle">perros guardianes y ciclo de vida</text>
+<rect x="20" y="334" width="130" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="85.0" y="364.0" class="t t-s t-b" text-anchor="middle">Entorno</text>
+<rect x="160" y="334" width="230" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="275.0" y="364.0" class="t t-s" text-anchor="middle">un mundo fijo</text>
+<rect x="400" y="334" width="230" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm)"/>
+<text x="515.0" y="364.0" class="t t-s" text-anchor="middle">personas, luz, puertas abiertas</text>
+<rect x="640" y="334" width="200" height="52" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="364.0" class="t t-s" text-anchor="middle">probar en el lugar, aumentar casos</text>
+<rect x="20" y="396" width="130" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="85.0" y="426.0" class="t t-s t-b" text-anchor="middle">Seguridad</text>
+<rect x="160" y="396" width="230" height="52" rx="8" class="caja" style="fill:var(--card)"/>
+<text x="275.0" y="426.0" class="t t-s" text-anchor="middle">se reinicia el simulador</text>
+<rect x="400" y="396" width="230" height="52" rx="8" class="caja" style="fill:var(--card);stroke:var(--warm)"/>
+<text x="515.0" y="426.0" class="t t-s" text-anchor="middle">choca de verdad</text>
+<rect x="640" y="396" width="200" height="52" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="740.0" y="426.0" class="t t-s" text-anchor="middle">parada de emergencia y límites</text>
+</svg></div><figcaption><b>Seis brechas.</b> Sensores: lecturas limpias contra ruido, huecos y reflejos. Tiempo: un reloj perfecto contra latencias y relojes desfasados. Ruedas: sin patinaje contra patinaje en el piso. Fallas: nada se desconecta contra cables sueltos y nodos que caen. Entorno: un mundo fijo contra personas, luz y puertas. Seguridad: se reinicia el simulador contra se choca de verdad. A la derecha, cómo se cierra cada una.</figcaption></figure><div class="prose"><p><b>Sensores y ruedas.</b> En el <a href="06-sensores-y-actuadores.html">capítulo 6</a> el lidar tiene ruido de 2 cm; un lidar real además tiene reflejos en espejos y vidrios, huecos con superficies negras y puntos sueltos. Cierra la brecha <b>midiendo</b> el ruido del sensor real y poniéndoselo al simulador; esa es la idea de la <b>aleatorización de dominio</b> (<i>domain randomization</i>): entrenar o probar con muchos valores de fricción, ruido y masa para que el sistema no dependa de uno solo (<a href="https://arxiv.org/abs/1703.06907" target="_blank" rel="noopener">Tobin y colaboradores, 2017</a>). Con las ruedas pasa lo mismo: en el laboratorio de abajo, una rueda real es un 0,5 % más grande de lo que cuentan los encoders, y esa diferencia pequeña se vuelve metros.</p><p><b>Tiempos.</b> Un lazo de control a 20 Hz tiene 50 ms para leer, calcular y publicar. Si un nodo tarda 120 ms de vez en cuando, lo que se rompe es el peor caso, no el promedio: la latencia y su variación (<i>jitter</i>). Se miden con <code>ros2 topic hz</code> y <code>ros2 topic delay</code>. Por eso el planificador y el controlador son nodos separados: el planificador puede tardar sin parar al controlador. Un robot con varias computadoras además sincroniza sus relojes (con protocolos de hora de red), o las marcas de <code>tf2</code> dejan de coincidir.</p><p><b>Fallas.</b> En el simulador nada se cae. En un robot, un cable del lidar se afloja, un nodo muere por memoria o el Wi-Fi se pierde. El diseño se prueba preguntando «¿y si este nodo muere?». Dos defensas simples: un <b>perro guardián</b> (<i>watchdog</i>), un temporizador que frena si deja de llegar una orden, y los nodos de <b>ciclo de vida</b>, que se reinician en orden. Los motores de la aspiradora llevan el primero: si pasan 0,5 s sin un <code>/cmd_vel</code> fresco, se detienen. Y <code>ros2 bag record</code> graba lo que pasó y <code>ros2 bag play</code> lo repite, para depurar una falla real en el escritorio.</p></div><div class="lab" id="12-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Apaga un nodo en pleno recorrido y mira qué se rompe y qué sigue</h3></div><p class="hint">La aspiradora recorre la casa del curso con los siete nodos en marcha: va a la cocina, al dormitorio y vuelve a la base, planeando por los puntos de paso de la casa (la puerta estrecha entre la cama y la pared, de 0,40 m, no la usa: el disco de 0,34 m sí cabe en 0,40 m, pero inflada 0,17 m por lado queda una franja de 6 cm, menos que una celda de 10 cm, y la rejilla la cierra). El <code>amcl</code> del laboratorio es un sustituto simplificado, no un filtro de partículas: toma la pose real, le suma un ruido pequeño y corrige la estimación un 30 % hacia ella en cada barrido (ganancia 0,3). Se ven dos aspiradoras: la real, en azul, y la que <b>cree</b> ser, en naranja, que sale de la odometría más la corrección de <code>amcl</code>; en verde, la ruta. Los encoders cuentan las ruedas con su radio nominal, pero la rueda izquierda real avanza un 0,5 % más: es el patinaje y el error de calibración de una rueda de verdad. Con todo en marcha y la velocidad en 5×, las tres metas se cumplen a los 32, 86 y 109,5 s de simulación, tras 26,2 m, con <b>0 choques</b> y un error entre la pose real y la estimada de <b>0,13 m como máximo</b>. Reinicia y desmarca un nodo a los 30 s (con la aspiradora yendo a la cocina) y compara a los 70 s: sin <b><code>controlador</code></b> o sin <b><code>motores</code></b> nadie manda o nadie obedece, y la aspiradora se queda quieta, sin choques (con el controlador, el perro guardián de los motores la frena a los 0,5 s); sin <b><code>odometria</code></b> el controlador no tiene desde dónde calcular, manda cero y se queda quieta; sin <b><code>planificador</code></b> termina la ruta que ya tenía (llega a la cocina) y se queda esperando la siguiente: aparece la meta y nadie publica <code>/plan</code>; sin <b><code>mapa</code></b> no pasa nada, porque <code>amcl</code> y el planificador ya recibieron el mapa (<code>transient local</code>) y los 3 metas se cumplen igual; sin <b><code>lidar</code></b> o sin <b><code>amcl</code></b> no hay quien corrija la odometría y el error crece a más de <b>1,7 m</b> a los 70 s, con la aspiradora chocando con las paredes (6 choques a los 130 s sin lidar) mientras cree ir bien. Apaga el <code>controlador</code> solo 5 s y vuélvelo a marcar: la misión continúa. Pulsa «Pedir otra meta» para agregar metas a la cola, y «Otra semilla» para repetir con otro azar de los patinajes.</p><style>
+[id="12-lab-2"] .r122-par{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:12px;align-items:start}
+[id="12-lab-2"] .r122-par canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+[id="12-lab-2"] .r122-nodos{display:grid;gap:6px;margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+[id="12-lab-2"] .r122-nodos legend{font:600 .8rem var(--f-display);color:var(--muted);padding:0 6px}
+[id="12-lab-2"] .r122-nodos label{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;align-items:center;font:600 .84rem var(--f-mono)}
+[id="12-lab-2"] .r122-nodos small{grid-column:2;font:500 .74rem var(--f-display);color:var(--muted)}
+[id="12-lab-2"] .r122-nodos label.r122-off{color:var(--warm)}
+[id="12-lab-2"] .r122-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted);margin-top:6px}
+[id="12-lab-2"] .r122-sw{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;vertical-align:-2px}
+@media (max-width:700px){[id="12-lab-2"] .r122-par{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="ctls">
+  <label class="ctl">Velocidad de la simulación <output id="r122-vel-o">5×</output><input id="r122-vel" type="range" min="1" max="10" step="1" value="5" aria-label="Velocidad de la simulación respecto del tiempo real"></label>
+</div>
+<div class="btns">
+  <button type="button" id="r122-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r122-reset">Reiniciar</button>
+  <button type="button" id="r122-sem">Otra semilla</button>
+  <button type="button" id="r122-m1">Pedir otra meta: cocina</button>
+  <button type="button" id="r122-m2">Pedir otra meta: dormitorio</button>
+  <button type="button" id="r122-m3">Pedir otra meta: base</button>
+</div>
+<div class="r122-par">
+  <figure style="margin:0"><canvas id="r122-c" width="640" height="480" role="img" aria-label="La casa del curso vista desde arriba con la aspiradora real (círculo azul), la pose que cree tener (círculo naranja), la ruta planeada (línea verde) y los puntos que ve el lidar"></canvas>
+  <div class="r122-ley">
+    <span><i class="r122-sw" style="background:var(--accent)"></i>dónde está de verdad</span>
+    <span><i class="r122-sw" style="background:var(--warm)"></i>dónde cree estar</span>
+    <span><i class="r122-sw" style="background:var(--good)"></i>ruta del planificador</span>
+  </div></figure>
+  <fieldset class="r122-nodos" id="r122-nodos"><legend>Nodos en marcha (desmarca uno para apagarlo)</legend></fieldset>
+</div>
+<div class="readout texto" id="r122-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Seguridad física y robots que trabajan junto a personas</h2><div class="analogia"><b>Imagínalo así</b><p>El botón de parada de una cinta de gimnasio corta la corriente del motor aunque el programa esté colgado. Si dependiera del programa, fallaría justo cuando hace falta.</p></div><div class="prose"><p>La seguridad física tiene su propia ingeniería, que se escribe antes que la navegación:</p><ul><li><b>La parada de emergencia no es software.</b> Un botón que corta la energía de los motores por hardware, independiente de ROS: si un nodo se cuelga, el botón sigue funcionando. ROS 2 por sí solo no es un sistema certificado de seguridad funcional; lo que protege a las personas es el hardware y los componentes de seguridad certificados, y el software navega por encima.</li><li><b>Defensas en capas.</b> El <code>collision_monitor</code> y el perro guardián frenan por software; un parachoques con interruptor, por hardware; un lidar de seguridad con <b>campos de protección</b> (una zona de aviso donde el robot reduce la velocidad y otra, más cerca, donde se detiene) es un componente certificado, distinto del lidar con el que se navega.</li><li><b>Velocidad y fuerza limitadas.</b> La aspiradora tiene un tope de 0,30 m/s por una razón: la energía de un choque crece con el cuadrado de la velocidad. Un brazo que trabaja junto a una persona limita su fuerza y su potencia.</li><li><b>Modos de trabajo con personas.</b> Las normas de robots colaborativos distinguen cuatro: parada monitoreada de seguridad, guiado a mano, <b>monitoreo de velocidad y separación</b> (el robot frena según la distancia a la persona) y <b>limitación de potencia y fuerza</b>.</li></ul><p>Las normas que rigen cada caso, de la ISO (<i>International Organization for Standardization</i>) y la IEC (<i>International Electrotechnical Commission</i>): ISO 10218 (robots industriales), la especificación técnica ISO/TS 15066 (robots colaborativos), ISO 13482 (asistencia personal) y, para una aspiradora doméstica, la serie IEC 60335 de electrodomésticos.</p></div><div class="caso"><b>Un caso real</b><p><b>Robots y personas en el mismo pasillo.</b> Un operador logístico de la región pone robots móviles en una bodega donde también trabajan personas. La navegación (planificador, controlador, localización) es la parte conocida del capítulo; lo difícil es lo de alrededor: zonas donde el robot frena y zonas donde se detiene, señales para que las personas lo vean venir, pruebas de choque con un maniquí a la velocidad real, y una regla que no se negocia, que cualquier persona pueda detener a todos los robots con un botón que corta la energía sin depender de ningún programa.</p></div></section>
+<section><h2>Aprender el control con recompensas está en Aprendizaje por refuerzo</h2><div class="prose"><p>Todo el control de este curso está escrito a mano: un controlador <b>PID</b> (proporcional-integral-derivativo), una persecución pura, una ventana dinámica. Hay otra familia que lo <b>aprende</b> probando y recibiendo recompensas, y que además se entrena casi siempre en simulación y se pasa al robot real con la brecha de arriba como obstáculo principal. Eso es de otro curso: ver <a href="https://aaramirez.github.io/aprendizaje-por-refuerzo/12-refuerzo-en-el-mundo.html" target="_blank" rel="noopener">Aprendizaje por refuerzo, capítulo 12, «El aprendizaje por refuerzo en el mundo»</a>.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un robot es un <b>sistema distribuido</b> de piezas pequeñas que se hablan por mensajes. ROS 2 pone el tablón de anuncios: <b>nodos</b> que hacen una sola cosa, <b>temas</b> para los flujos continuos, <b>servicios</b> para preguntar y <b>acciones</b> para las tareas largas, con una <b>calidad de servicio</b> que decide qué se garantiza. <b>tf2</b> mantiene el árbol de marcos del capítulo 2 en vivo: <code>amcl</code> publica la diferencia entre la pose del mapa y la de la odometría, para que el control reciba una pose suave y la localización una correcta. <b>Nav2</b> junta el mapa, <code>amcl</code>, el planificador y el controlador de los capítulos 7 a 11 como servidores coordinados por un árbol de comportamiento. El simulador permite probar sin romper nada, pero la brecha con el robot real (ruido, tiempos, patinaje, fallas) es el trabajo de verdad, y la seguridad no se delega al software que navega. Un robot es un sistema distribuido de piezas pequeñas que se comunican por mensajes.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuántas conexiones directas hacen falta entre 8 programas que hablan todos con todos, y cuántas con un bus de mensajes?</summary><p><span class="math">8 \cdot 7/2 = 28</span> directas y 8 con el bus, una por programa. Agregar un noveno programa cuesta 8 conexiones nuevas sin bus y 1 con él.</p></details><details><summary>¿Por qué <code>/map</code> usa durabilidad <code>transient local</code> y <code>/scan</code> usa <code>best effort</code>?</summary><p>El mapa se publica una sola vez, y quien arranque después debe poder recibirlo: <code>transient local</code> guarda el último mensaje para los que llegan tarde. Un barrido a 5 Hz se reemplaza cada 0,2 s: reenviar uno perdido solo llegaría viejo, y <code>best effort</code> no reintenta.</p></details><details><summary>La aspiradora está en (2,0; 1,0) a 90° según <code>amcl</code> y en (1,5; 0,5) a 90° según la odometría. ¿Cuánto vale <code>map → odom</code>?</summary><p>Las dos rotaciones son iguales y se cancelan: solo hay traslación, <span class="math">(2{,}0 - 1{,}5;\ 1{,}0 - 0{,}5) = (0{,}5;\ 0{,}5)</span> y rotación 0.</p></details><details><summary>¿Por qué no se publica <code>map → base_link</code> directamente desde <code>amcl</code>?</summary><p>Porque saltaría cada vez que el filtro corrige y el controlador recibiría brincos; con <code>map → odom</code>, el tramo suave <code>odom → base_link</code> sigue intacto.</p></details><details><summary>Un lazo de control a 20 Hz y un nodo que tarda 120 ms cada tanto. ¿Qué se rompe y cómo se evita?</summary><p>El peor caso: el lazo tiene 50 ms. Se separa el trabajo lento en otro nodo (el planificador, aparte del controlador) y se mide con <code>ros2 topic hz</code> y <code>ros2 topic delay</code>.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es un <b>árbol de comportamiento</b> (<i>behavior tree</i>) y en qué se diferencia de una máquina de estados?<small>Pista: busca «behavior trees in robotics» y la sección de árboles de comportamiento de la documentación de Nav2.</small></li><li>¿Qué son la <b>cadena de herramientas</b> de ROS 2 (<code>colcon</code>, <code>rosdep</code>, <code>ament</code>) y cómo se compila un paquete propio?</li><li>¿Qué es <b>micro-ROS</b> y cómo se conecta un microcontrolador, como el de las ruedas, al grafo de ROS 2?</li><li>¿Qué es <b>SROS 2</b> (seguridad de ROS 2) y qué agrega a la comunicación: cifrado, autenticación y permisos por nodo?</li><li>¿Cómo se comparan DDS y <b>Zenoh</b> como capa de transporte de ROS 2, y cuándo conviene uno u otro?</li><li>¿Qué dice la norma <b>ISO 13849</b> sobre los «niveles de desempeño» (<i>performance levels</i>) de una función de seguridad como la parada de emergencia?</li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://docs.ros.org/en/rolling/Releases.html" target="_blank" rel="noopener">Distribuciones de ROS 2 <small>la tabla oficial de fechas y de fin de soporte, en inglés</small></a><a class="vid" href="https://robostack.github.io/GettingStarted.html" target="_blank" rel="noopener">RoboStack: Getting Started <small>ROS 2 con pixi en Windows, macOS y Linux, en inglés</small></a><a class="vid" href="https://docs.nav2.org/rolling/getting_started/" target="_blank" rel="noopener">Documentación de Nav2 <small>la pila de navegación, sus servidores y el inicio rápido, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2211.07752" target="_blank" rel="noopener">Macenski y colaboradores, «Robot Operating System 2: Design, Architecture, and Uses In The Wild» <small>la arquitectura de ROS 2 y sus usos, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/2003.00368" target="_blank" rel="noopener">Macenski y colaboradores, «The Marathon 2: A Navigation System» <small>el artículo de Nav2, en inglés</small></a><a class="vid" href="https://emanual.robotis.com/docs/en/platform/turtlebot3/simulation/" target="_blank" rel="noopener">Simulación de TurtleBot3 <small>el simulador de la práctica, en inglés</small></a><a class="vid" href="https://arxiv.org/abs/1703.06907" target="_blank" rel="noopener">Tobin y colaboradores, «Domain Randomization for Transferring Deep Neural Networks from Simulation to the Real World» <small>aleatorizar la simulación para cruzar la brecha, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="12-lab-1"]');
+  function $(id){return raiz.querySelector('#r121-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');return (n<0?'−':'')+s.join(',');}
+  var cv=$('c'), ctx=cv.getContext('2d');
+
+  /* ====== El grafo de la aspiradora (nombres del curso) ====== */
+  var NODOS={
+    lidar:{x:80,y:40}, mapa:{x:80,y:135}, amcl:{x:400,y:40}, planificador:{x:400,y:150},
+    odometria:{x:400,y:310}, controlador:{x:680,y:130}, motores:{x:680,y:330}
+  };
+  var TEMAS={
+    '/scan':{tipo:'sensor_msgs/msg/LaserScan',x:235,y:40},
+    '/map':{tipo:'nav_msgs/msg/OccupancyGrid',x:235,y:135,fijo:true},
+    '/tf':{tipo:'tf2_msgs/msg/TFMessage',x:555,y:90},
+    '/plan':{tipo:'nav_msgs/msg/Path',x:555,y:180},
+    '/odom':{tipo:'nav_msgs/msg/Odometry',x:555,y:250},
+    '/cmd_vel':{tipo:'geometry_msgs/msg/Twist',x:680,y:235},
+    '/encoders':{tipo:'std_msgs/msg/Int32MultiArray',x:550,y:350}
+  };
+  var FANTASMA={x:560,y:130,nombre:'/cmd_vel_nav'};
+  // quién publica qué y con qué ritmo (Hz); 0 = una sola vez (tema con durabilidad transient local)
+  var PUBS=[
+    {n:'lidar',t:'/scan',hz:'lidar'},
+    {n:'mapa',t:'/map',hz:0},
+    {n:'amcl',t:'/tf',hz:'lidar'},
+    {n:'odometria',t:'/tf',hz:20},
+    {n:'odometria',t:'/odom',hz:20},
+    {n:'planificador',t:'/plan',hz:1},
+    {n:'controlador',t:'/cmd_vel',hz:20},
+    {n:'motores',t:'/encoders',hz:20}
+  ];
+  // qué temas necesita cada nodo para estar activo
+  var NECESITA={amcl:['/scan','/tf','/map'],planificador:['/map','/tf'],controlador:['/plan','/tf','/odom'],motores:['/cmd_vel'],odometria:['/encoders'],lidar:[],mapa:[]};
+  var SUBS=[
+    {n:'odometria',t:'/encoders'},{n:'amcl',t:'/map'},{n:'amcl',t:'/scan'},{n:'amcl',t:'/tf',de:'odometria'},
+    {n:'planificador',t:'/map'},{n:'planificador',t:'/tf'},{n:'controlador',t:'/plan'},
+    {n:'controlador',t:'/tf'},{n:'controlador',t:'/odom'},{n:'motores',t:'/cmd_vel'}
+  ];
+  var ORDEN=[0,1,2,3,4,5,6,7,8,9];
+  var VIAJE=0.15;      // segundos de simulación que tarda un mensaje en cada tramo
+  var VENTANA=2;       // segundos para medir los Hz
+  var NW=112, NH=36, PW=84, PH=24;
+
+  var est;             // estado de la simulación
+  var corriendo=false, previo=0, raf=0, tema='/scan', siguiente=0;
+
+  function nuevo(){
+    est={t:0,dots:[],rec:SUBS.map(function(){return 0;}),ult:{},hist:{},pub:{},emi:[],latch:{}};
+    for(var i=0;i<PUBS.length;i++){var p=PUBS[i]; est.emi.push({p:p,sig:p.hz===0?0.1:0,n:0});}
+    Object.keys(TEMAS).forEach(function(k){est.hist[k]=[];est.pub[k]=0;});
+  }
+  function hzLidar(){return +$('hz').value;}
+  function hzDe(p){return p.hz==='lidar'?hzLidar():p.hz;}
+  function conectado(i){return raiz.querySelectorAll('#r121-subs input')[i].checked;}
+  function remapeado(){return $('remap').value!=='/cmd_vel';}
+  function pos(t){return TEMAS[t];}
+  function activo(n){
+    var req=NECESITA[n];
+    for(var i=0;i<req.length;i++){
+      var u=est.ult[n+'|'+req[i]];
+      if(u===undefined) return false;
+      if(req[i]!=='/map' && est.t-u>1.5) return false;
+    }
+    return true;
+  }
+  function faltantes(n){
+    return NECESITA[n].filter(function(t){var u=est.ult[n+'|'+t];return u===undefined||(t!=='/map'&&est.t-u>1.5);});
+  }
+  function lanzar(x1,y1,x2,y2,fin){est.dots.push({x1:x1,y1:y1,x2:x2,y2:y2,t0:est.t,fin:fin});}
+
+  function paso(dt){
+    est.t+=dt;
+    // emisiones
+    for(var i=0;i<est.emi.length;i++){
+      var e=est.emi[i], p=e.p, h=hzDe(p);
+      if(p.hz===0){
+        if(!e.hecho && est.t>=e.sig){e.hecho=true; publicar(p);}
+        continue;
+      }
+      while(est.t>=e.sig){
+        if(activo(p.n)||p.n==='motores') publicar(p);   // el controlador de ruedas publica sus pulsos aunque nadie le mande nada
+        e.sig+=1/h; e.n++;
+      }
+    }
+    // llegadas
+    var vivos=[];
+    for(var k=0;k<est.dots.length;k++){
+      var d=est.dots[k];
+      if(est.t-d.t0>=VIAJE){ if(d.fin) d.fin(); } else vivos.push(d);
+    }
+    est.dots=vivos;
+  }
+  function publicar(p){
+    var n=NODOS[p.n], t=p.t, dest=pos(t);
+    est.pub[t]++;
+    if(t==='/cmd_vel' && remapeado()){ lanzar(n.x,n.y,FANTASMA.x,FANTASMA.y,null); return; }
+    lanzar(n.x,n.y,dest.x,dest.y,function(){
+      est.hist[t].push(est.t); est.latch[t]=true;
+      for(var i=0;i<SUBS.length;i++) if(SUBS[i].t===t && (!SUBS[i].de||SUBS[i].de===p.n) && conectado(i)) entregar(i);
+    });
+  }
+  function entregar(i){
+    var s=SUBS[i], d=pos(s.t), n=NODOS[s.n];
+    lanzar(d.x,d.y,n.x,n.y,function(){est.rec[i]++; est.ult[s.n+'|'+s.t]=est.t;});
+  }
+  function hzMedido(t){
+    var h=est.hist[t], c=0, ini=est.t-VENTANA;
+    for(var i=h.length-1;i>=0&&h[i]>=ini;i--) c++;
+    return est.t<VENTANA?c/Math.max(est.t,0.001):c/VENTANA;
+  }
+
+  /* ====== Dibujo ====== */
+  function col(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#888';}
+  function borde(cx,cy,w,h,ax,ay){ // punto del borde del rectángulo (cx,cy) hacia (ax,ay)
+    var dx=ax-cx, dy=ay-cy; if(!dx&&!dy) return [cx,cy];
+    var k=Math.min(w/2/Math.abs(dx||1e-9), h/2/Math.abs(dy||1e-9));
+    return [cx+dx*k, cy+dy*k];
+  }
+  function flecha(x1,y1,x2,y2,color,disc){
+    ctx.strokeStyle=color; ctx.fillStyle=color; ctx.lineWidth=1.6; ctx.setLineDash(disc?[5,4]:[]);
+    ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); ctx.setLineDash([]);
+    var a=Math.atan2(y2-y1,x2-x1);
+    ctx.beginPath(); ctx.moveTo(x2,y2); ctx.lineTo(x2-9*Math.cos(a-0.4),y2-9*Math.sin(a-0.4)); ctx.lineTo(x2-9*Math.cos(a+0.4),y2-9*Math.sin(a+0.4)); ctx.closePath(); ctx.fill();
+  }
+  function tramo(ax,ay,aw,ah,bx,by,bw,bh,color,disc){
+    var p=borde(ax,ay,aw,ah,bx,by), q=borde(bx,by,bw+6,bh+6,ax,ay);
+    flecha(p[0],p[1],q[0],q[1],color,disc);
+  }
+  function pastilla(x,y,w,h,r){
+    ctx.beginPath(); ctx.moveTo(x-w/2+r,y-h/2); ctx.lineTo(x+w/2-r,y-h/2); ctx.arcTo(x+w/2,y-h/2,x+w/2,y-h/2+r,r);
+    ctx.lineTo(x+w/2,y+h/2-r); ctx.arcTo(x+w/2,y+h/2,x+w/2-r,y+h/2,r); ctx.lineTo(x-w/2+r,y+h/2); ctx.arcTo(x-w/2,y+h/2,x-w/2,y+h/2-r,r);
+    ctx.lineTo(x-w/2,y-h/2+r); ctx.arcTo(x-w/2,y-h/2,x-w/2+r,y-h/2,r); ctx.closePath();
+  }
+  function dibujar(){
+    var ink=col('--ink'), muted=col('--muted'), line=col('--line'), card=col('--card'), paper=col('--paper'),
+        accent=col('--accent'), soft=col('--accent-soft'), good=col('--good'), warm=col('--warm'), mono=col('--f-mono')||'monospace';
+    ctx.clearRect(0,0,cv.width,cv.height); ctx.fillStyle=paper; ctx.fillRect(0,0,cv.width,cv.height);
+    var rem=remapeado();
+    // flechas de publicación
+    PUBS.forEach(function(p){
+      var n=NODOS[p.n], t=pos(p.t);
+      if(p.t==='/cmd_vel'&&rem) tramo(n.x,n.y,NW,NH,FANTASMA.x,FANTASMA.y,PW+24,PH,warm,true);
+      else tramo(n.x,n.y,NW,NH,t.x,t.y,PW,PH,muted,false);
+    });
+    // flechas de suscripción
+    SUBS.forEach(function(s,i){
+      var t=pos(s.t), n=NODOS[s.n], on=conectado(i);
+      var roto=on&&s.t==='/cmd_vel'&&rem;
+      tramo(t.x,t.y,PW,PH,n.x,n.y,NW,NH,on?(roto?warm:muted):line,!on||roto);
+    });
+    // temas
+    ctx.font='600 12px '+mono; ctx.textAlign='center'; ctx.textBaseline='middle';
+    Object.keys(TEMAS).forEach(function(k){
+      var t=TEMAS[k], sel=(k===tema), muerto=(k==='/cmd_vel'&&rem);
+      pastilla(t.x,t.y,PW,PH,11); ctx.fillStyle=sel?soft:card; ctx.fill();
+      ctx.lineWidth=sel?2.4:1.2; ctx.strokeStyle=sel?accent:line; ctx.setLineDash(muerto?[4,3]:[]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=muerto?muted:ink; ctx.fillText(k,t.x,t.y+0.5);
+    });
+    if(rem){
+      pastilla(FANTASMA.x,FANTASMA.y,PW+24,PH,11); ctx.fillStyle=card; ctx.fill(); ctx.lineWidth=1.4; ctx.strokeStyle=warm; ctx.setLineDash([4,3]); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle=warm; ctx.fillText(FANTASMA.nombre,FANTASMA.x,FANTASMA.y+0.5);
+    }
+    // nodos
+    ctx.font='600 13px '+mono;
+    Object.keys(NODOS).forEach(function(k){
+      var n=NODOS[k], ok=activo(k);
+      ctx.beginPath(); ctx.rect(n.x-NW/2,n.y-NH/2,NW,NH); ctx.fillStyle=card; ctx.fill();
+      ctx.lineWidth=ok?3:1.6; ctx.strokeStyle=ok?good:muted; ctx.stroke();
+      ctx.fillStyle=ink; ctx.fillText(k,n.x,n.y+0.5);
+    });
+    // mensajes en camino
+    ctx.fillStyle=warm;
+    est.dots.forEach(function(d){
+      var u=Math.min(1,(est.t-d.t0)/VIAJE);
+      ctx.beginPath(); ctx.arc(d.x1+(d.x2-d.x1)*u,d.y1+(d.y2-d.y1)*u,4.5,0,6.2832); ctx.fill();
+    });
+    ctx.textAlign='left'; ctx.font='500 11px '+mono; ctx.fillStyle=muted;
+    ctx.fillText('t = '+nf(est.t,1)+' s de simulación',10,cv.height-10);
+  }
+
+  function texto(){
+    var nodos=Object.keys(NODOS), act=nodos.filter(activo), inactivos=nodos.filter(function(n){return !activo(n);});
+    var T=TEMAS[tema], pubs=PUBS.filter(function(p){return p.t===tema;}).map(function(p){return p.n;});
+    var rem=remapeado();
+    if(tema==='/cmd_vel'&&rem) pubs=[];
+    var subs=[]; SUBS.forEach(function(s,i){ if(s.t===tema&&conectado(i)) subs.push(s.n); });
+    var hz=hzMedido(tema);
+    var linea1=tema+'  ['+T.tipo+']  publica: '+(pubs.join(', ')||'nadie')+'  ·  suscriben: '+(subs.join(', ')||'nadie')+'  ·  medido: '+(TEMAS[tema].fijo?(est.latch[tema]?'1 mensaje (latched)':'sin mensajes'):nf(hz,1)+' Hz');
+    var msg1;
+    if(act.length===nodos.length) msg1=act.length+' de '+nodos.length+' nodos activos: la cadena completa funciona y la aspiradora recibe órdenes.';
+    else {
+      var d=inactivos.map(function(n){return n+' espera '+faltantes(n).join(', ');}).slice(0,3).join('; ');
+      msg1=act.length+' de '+nodos.length+' nodos activos. Inactivos: '+d+(inactivos.length>3?'…':'')+'.';
+    }
+    var extra='';
+    if(rem) extra=' El controlador publica en /cmd_vel_nav y motores escucha /cmd_vel: los nombres no coinciden y nadie se queja, el mensaje se pierde.';
+    var movil=activo('motores')&&activo('controlador')?'La aspiradora se mueve.':'La aspiradora está quieta.';
+    var el=$('out'); el.innerHTML='';
+    var s=document.createElement('span'); s.textContent=linea1+'  |  '+msg1+extra+' '+movil; el.appendChild(s);
+  }
+
+  function marco(ts){
+    if(!corriendo) return;
+    var dt=Math.min(0.1,(ts-previo)/1000); previo=ts;
+    var v=+$('vel').value, sub=Math.max(1,Math.round(dt*v/0.02));
+    for(var i=0;i<sub;i++) paso(dt*v/sub);
+    dibujar(); texto(); raf=requestAnimationFrame(marco);
+  }
+  function redibujar(){dibujar();texto();}
+
+  /* ====== Controles ====== */
+  var cont=$('subs');
+  SUBS.forEach(function(s,i){
+    var l=document.createElement('label'), c=document.createElement('input'); c.type='checkbox'; c.checked=true;
+    c.setAttribute('aria-label',s.n+' se suscribe a '+s.t);
+    c.addEventListener('change',function(){
+      if(c.checked && TEMAS[s.t].fijo && est.latch[s.t]) entregar(i);
+      redibujar();
+    });
+    l.appendChild(c); l.appendChild(document.createTextNode(s.n+' ← '+s.t)); cont.appendChild(l);
+  });
+  var sel=$('tema');
+  Object.keys(TEMAS).forEach(function(k){var o=document.createElement('option'); o.value=k; o.textContent=k; if(k===tema) o.selected=true; sel.appendChild(o);});
+  sel.addEventListener('change',function(){tema=sel.value; redibujar();});
+  $('hz').addEventListener('input',function(){$('hz-o').textContent=nf(+$('hz').value,0); var h=hzLidar(); est.emi.forEach(function(e){ if(e.p.hz==='lidar') e.sig=Math.min(e.sig,est.t+1/h); }); redibujar();});
+  $('vel').addEventListener('input',function(){$('vel-o').textContent=nf(+$('vel').value,2)+'×';});
+  $('remap').addEventListener('change',redibujar);
+  function marcar(v){raiz.querySelectorAll('#r121-subs input').forEach(function(c,i){ if(v&&!c.checked&&TEMAS[SUBS[i].t].fijo&&est.latch[SUBS[i].t]){c.checked=true; entregar(i);} c.checked=v;}); siguiente=v?ORDEN.length:0; redibujar();}
+  $('todo').addEventListener('click',function(){marcar(true);});
+  $('nada').addEventListener('click',function(){marcar(false);});
+  $('sig').addEventListener('click',function(){
+    var cs=raiz.querySelectorAll('#r121-subs input');
+    if(siguiente===0 && Array.prototype.every.call(cs,function(c){return c.checked;})) marcar(false);
+    if(siguiente>=ORDEN.length) siguiente=0;
+    var i=ORDEN[siguiente++]; cs[i].checked=true; if(TEMAS[SUBS[i].t].fijo&&est.latch[SUBS[i].t]) entregar(i); redibujar();
+  });
+  $('play').addEventListener('click',function(){
+    corriendo=!corriendo; this.textContent=corriendo?'Pausa':'Iniciar'; this.setAttribute('aria-pressed',corriendo?'true':'false');
+    if(corriendo){previo=performance.now(); raf=requestAnimationFrame(marco);} else cancelAnimationFrame(raf);
+  });
+  $('reset').addEventListener('click',function(){
+    corriendo=false; cancelAnimationFrame(raf); var b=$('play'); b.textContent='Iniciar'; b.setAttribute('aria-pressed','false');
+    nuevo(); raiz.querySelectorAll('#r121-subs input').forEach(function(c){c.checked=true;}); $('remap').value='/cmd_vel'; siguiente=0; redibujar();
+  });
+  cv.addEventListener('click',function(ev){
+    var r=cv.getBoundingClientRect(), x=(ev.clientX-r.left)*cv.width/r.width, y=(ev.clientY-r.top)*cv.height/r.height;
+    Object.keys(TEMAS).forEach(function(k){var t=TEMAS[k]; if(Math.abs(x-t.x)<=PW/2&&Math.abs(y-t.y)<=PH/2){tema=k; sel.value=k; redibujar();}});
+  });
+  // volver a dibujar si cambia el tema claro/oscuro
+  if(window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redibujar);
+  new MutationObserver(redibujar).observe(document.documentElement,{attributes:true,attributeFilter:['class','data-theme','data-tema']});
+
+  nuevo(); redibujar();
+  // para pruebas: avanza la simulación sin animación
+  raiz.__avanzar=function(seg){var n=Math.round(seg/0.02); for(var i=0;i<n;i++) paso(0.02); redibujar();};
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="12-lab-2"]');
+  function $(id){return raiz.querySelector('#r122-'+id);}
+  function nf(n,d){var s=Math.abs(n).toFixed(d).split('.');return (n<0?'−':'')+s.join(',');}
+  var cv=$('c'), ctx=cv.getContext('2d');
+
+  /* ====== Del núcleo común del curso: azar, casa, robot, lidar, uniciclo ====== */
+  function azar(semilla){
+    var a=semilla>>>0;
+    var u=function(){a=(a+0x6D2B79F5)>>>0;var t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};
+    u.normal=function(s){var u1=Math.max(u(),1e-12),u2=u();return (s===undefined?1:s)*Math.sqrt(-2*Math.log(u1))*Math.cos(2*Math.PI*u2);};
+    return u;
+  }
+  var CASA={ancho:8,alto:6,
+    paredes:[[0,0,8,0],[8,0,8,6],[8,6,0,6],[0,6,0,0],[5,0,5,1.0],[5,2.0,5,4.0],[5,5.0,5,6],[5,3,6.5,3],[7.5,3,8,3]],
+    muebles:{sofa:[0.4,4.9,2.6,5.7],mesa:[2.2,1.8,3.4,2.8],silla:[3.6,2.1,4.05,2.55],cama:[6.4,0.6,7.9,2.6],meson:[5.1,5.4,7.9,5.9]},
+    base:{x:0.5,y:0.3,th:Math.PI/2}};
+  var ROBOT={radio:0.17,rRueda:0.035,eje:0.23,vMax:0.30,wMax:2.0,lidar:{rayos:360,hz:5,rMin:0.12,rMax:6.0,sigma:0.02}};
+  function segmentos(){var s=CASA.paredes.slice();for(var k in CASA.muebles){var m=CASA.muebles[k],a=m[0],b=m[1],c=m[2],d=m[3];s.push([a,b,c,b],[c,b,c,d],[c,d,a,d],[a,d,a,b]);}return s;}
+  var SEGS=segmentos();
+  function rayo(x,y,th,segs){
+    var dx=Math.cos(th),dy=Math.sin(th),mejor=Infinity;
+    for(var i=0;i<segs.length;i++){var s=segs[i],x1=s[0],y1=s[1],ex=s[2]-x1,ey=s[3]-y1,den=dx*ey-dy*ex;
+      if(Math.abs(den)<1e-12) continue;
+      var t=((x1-x)*ey-(y1-y)*ex)/den,u=((x1-x)*dy-(y1-y)*dx)/den;
+      if(t>1e-9&&u>=0&&u<=1&&t<mejor) mejor=t;}
+    return mejor;
+  }
+  function angulo(a){return Math.atan2(Math.sin(a),Math.cos(a));}
+  function mover(p,v,w,dt){
+    if(Math.abs(w)<1e-9) return {x:p.x+v*dt*Math.cos(p.th),y:p.y+v*dt*Math.sin(p.th),th:p.th};
+    var th2=p.th+w*dt;
+    return {x:p.x+(v/w)*(Math.sin(th2)-Math.sin(p.th)),y:p.y-(v/w)*(Math.cos(th2)-Math.cos(p.th)),th:angulo(th2)};
+  }
+  function choca(p){
+    for(var i=0;i<SEGS.length;i++){var s=SEGS[i],x1=s[0],y1=s[1],ex=s[2]-x1,ey=s[3]-y1,l2=ex*ex+ey*ey;
+      var t=((p.x-x1)*ex+(p.y-y1)*ey)/l2; t=Math.max(0,Math.min(1,t));
+      if(Math.hypot(p.x-x1-t*ex,p.y-y1-t*ey)<ROBOT.radio) return true;}
+    return false;
+  }
+  function aPix(x,y){return [x*80,(CASA.alto-y)*80];}
+
+  /* ====== Los nodos y la ruta ====== */
+  var NODOS=[
+    {id:'lidar',nota:'publica /scan a 5 Hz'},
+    {id:'mapa',nota:'publica /map una sola vez'},
+    {id:'odometria',nota:'publica /odom y /tf odom→base_link'},
+    {id:'amcl',nota:'sustituto simplificado (pose real + ruido, no es un filtro); lee la odometría de /tf y publica /tf map→odom'},
+    {id:'planificador',nota:'publica /plan cuando llega una meta'},
+    {id:'controlador',nota:'publica /cmd_vel a 20 Hz'},
+    {id:'motores',nota:'obedece /cmd_vel'}
+  ];
+  // puntos de paso de la casa (marco map) y sus conexiones; las rutas salen del camino más corto
+  var P={A:[0.5,0.5],B:[4.4,1.0],C:[5.5,1.5],DOR:[6.0,1.5],G:[6.0,4.4],H:[5.5,4.5],I:[4.4,4.5],J:[3.2,3.8],K:[1.2,2.6]};
+  var ARI=[['A','B'],['B','C'],['C','DOR'],['G','H'],['H','I'],['I','J'],['J','K'],['K','A']];   // la puerta estrecha entre cama y pared no está: el disco de 0,34 m cabe en 0,40 m, pero inflada 0,17 m por lado deja 6 cm, menos que una celda de 10 cm, y la rejilla la cierra
+  var METAS={cocina:'G',dormitorio:'DOR',base:'A'};
+  function dist(a,b){return Math.hypot(P[a][0]-P[b][0],P[a][1]-P[b][1]);}
+  function ruta(desde,hasta){ // Dijkstra sobre los puntos de paso
+    var d={},prev={},pend=Object.keys(P); pend.forEach(function(k){d[k]=Infinity;}); d[desde]=0;
+    while(pend.length){
+      pend.sort(function(a,b){return d[a]-d[b];}); var u=pend.shift(); if(u===hasta) break;
+      ARI.forEach(function(e){var v=e[0]===u?e[1]:(e[1]===u?e[0]:null); if(v&&d[u]+dist(u,v)<d[v]){d[v]=d[u]+dist(u,v);prev[v]=u;}});
+    }
+    var r=[],k=hasta; while(k){r.unshift(k);k=prev[k];} return r;
+  }
+  function masCercano(x,y){var m=null,md=1e9;for(var k in P){var q=Math.hypot(P[k][0]-x,P[k][1]-y);if(q<md){md=q;m=k;}}return m;}
+
+  /* ====== Estado y paso (20 Hz) ====== */
+  var DT=0.05, semilla=42;
+  var est, en={}, corriendo=false, raf=0, previo=0, acum=0;
+  NODOS.forEach(function(n){en[n.id]=true;});
+
+  function nuevo(){
+    var rnd=azar(semilla);
+    est={t:0,rnd:rnd,
+      real:{x:CASA.base.x,y:CASA.base.y,th:CASA.base.th},     // dónde está de verdad
+      odom:{x:CASA.base.x,y:CASA.base.y,th:CASA.base.th},      // lo que cuenta la odometría
+      corr:{x:0,y:0,th:0},                                       // la corrección map→odom de amcl
+      cmd:{v:0,w:0,edad:9}, hist:{odom:0,scan:0,cmd:0,plan:0},
+      plan:null, idx:0, planCtrl:null, cola:['cocina','dormitorio','base'], meta:null, planPedido:false,
+      hechas:0, choques:0, choqueT:-9, dist:0, scan:null, rastro:[], evento:'La aspiradora está en su base; la misión es ir a la cocina, al dormitorio y volver.',
+      sigScan:0, sigPlan:0};
+    // los encoders cuentan la rueda con su radio nominal; la rueda izquierda real es 0,5 % mayor (error sistemático)
+    est.k=0.005;
+  }
+  function estimada(){return {x:est.odom.x+est.corr.x,y:est.odom.y+est.corr.y,th:angulo(est.odom.th+est.corr.th)};}
+  function fresco(c){return est.t-est.hist[c]<0.5;}
+  function pedirMeta(nombre){
+    est.cola.push(nombre);
+    est.evento='Llega una meta nueva a /goal_pose: '+nombre+'.';
+  }
+
+  function paso(){
+    est.t+=DT;
+    var E=estimada();
+    // --- lidar: un barrido cada 0,2 s, tomado desde la pose real
+    if(en.lidar && est.t>=est.sigScan){
+      est.sigScan+=0.2; est.hist.scan=est.t;
+      var sc=[]; for(var i=0;i<360;i+=3){var d=rayo(est.real.x,est.real.y,est.real.th+i*Math.PI/180,SEGS)+est.rnd.normal(ROBOT.lidar.sigma); if(d>=ROBOT.lidar.rMin&&d<=ROBOT.lidar.rMax) sc.push([est.real.x+d*Math.cos(est.real.th+i*Math.PI/180),est.real.y+d*Math.sin(est.real.th+i*Math.PI/180)]);}
+      est.scan=sc;
+      // --- amcl SIMPLIFICADO (no es un filtro de partículas): pose real más ruido, con ganancia 0,3, como sustituto de la corrección de amcl
+      if(en.amcl && fresco('odom')){
+        var zx=est.real.x+est.rnd.normal(0.03), zy=est.real.y+est.rnd.normal(0.03), zt=est.real.th+est.rnd.normal(0.02), g=0.3;
+        est.corr.x+=g*(zx-E.x); est.corr.y+=g*(zy-E.y); est.corr.th+=g*angulo(zt-E.th);
+      }
+    }
+    // --- planificador: cuando hay una meta sin ruta, calcula y publica /plan
+    if(!est.meta && est.cola.length && !est.planCtrl) { est.meta=est.cola.shift(); est.planPedido=true; est.plan=null; est.sigPlan=est.t; }
+    if(en.planificador && fresco('odom') && est.planPedido && est.t>=est.sigPlan){
+      var r=ruta(masCercano(E.x,E.y),METAS[est.meta]); est.plan=r.map(function(k){return P[k];}); est.planPedido=false; est.hist.plan=est.t;
+      est.evento='planificador publica /plan hacia '+est.meta+': '+r.join(' → ')+'.';
+    }
+    // --- controlador: recibe la ruta con 0,2 s de retraso y manda /cmd_vel a 20 Hz
+    if(est.plan && !est.planCtrl && en.controlador && est.t-est.hist.plan>0.2){ est.planCtrl=est.plan; est.idx=0; }
+    var v=0,w=0;
+    if(en.controlador){
+      est.hist.cmd=est.t;
+      if(!fresco('odom')){ v=0;w=0; }                      // sin /tf odom→base_link no hay desde dónde controlar
+      else if(est.planCtrl){
+        var obj=est.planCtrl[est.idx], dx=obj[0]-E.x, dy=obj[1]-E.y, d=Math.hypot(dx,dy), e=angulo(Math.atan2(dy,dx)-E.th);
+        var ult=est.idx===est.planCtrl.length-1;
+        if(d<(ult?0.08:0.07)){
+          if(ult){ est.planCtrl=null; est.plan=null; est.hechas++; est.evento='controlador: llegó a la meta «'+est.meta+'».'; est.meta=null; }
+          else est.idx++;
+        } else {
+          w=Math.max(-ROBOT.wMax,Math.min(ROBOT.wMax,3*e));
+          v=Math.abs(e)>0.5?0:Math.min(ROBOT.vMax,Math.max(0.08,0.8*d))*Math.cos(e);
+        }
+      }
+      est.cmd={v:v,w:w,edad:0};
+    } else est.cmd.edad+=DT;
+    // --- motores: obedecen /cmd_vel si es fresco (perro guardián de 0,5 s)
+    var vv=0,ww=0;
+    if(en.motores && est.cmd.edad<0.5){vv=est.cmd.v;ww=est.cmd.w;}
+    // ruedas: velocidades pedidas; la rueda izquierda real avanza un 0,5 % más de lo que cuentan los encoders
+    var vI=vv-ww*ROBOT.eje/2, vD=vv+ww*ROBOT.eje/2;
+    var ruido=est.rnd.normal(0.0005);
+    var vIr=vI*(1+est.k)+ruido, vDr=vD+est.rnd.normal(0.0005);
+    var q=mover(est.real,(vIr+vDr)/2,(vDr-vIr)/ROBOT.eje,DT);
+    if(choca(q)){ est.choques+= (est.t-est.choqueT>1)?1:0; est.choqueT=est.t; }
+    else { est.dist+=Math.hypot(q.x-est.real.x,q.y-est.real.y); est.real=q; }
+    // --- odometría: integra lo que cuentan los encoders (aunque la rueda patine contra una pared)
+    if(en.odometria){ est.odom=mover(est.odom,(vI+vD)/2,(vD-vI)/ROBOT.eje,DT); est.hist.odom=est.t; }
+    if(est.rastro.length===0||Math.hypot(est.rastro[est.rastro.length-1][0]-est.real.x,est.rastro[est.rastro.length-1][1]-est.real.y)>0.1) est.rastro.push([est.real.x,est.real.y]);
+  }
+
+  /* ====== Dibujo y lectura ====== */
+  function col(n){return getComputedStyle(raiz).getPropertyValue(n).trim()||'#888';}
+  function dibujar(){
+    var ink=col('--ink'),line=col('--line'),card=col('--card'),paper=col('--paper'),accent=col('--accent'),soft=col('--accent-soft'),good=col('--good'),warm=col('--warm');
+    ctx.fillStyle=card; ctx.fillRect(0,0,640,480);
+    ctx.fillStyle=line;
+    for(var k in CASA.muebles){var m=CASA.muebles[k],a=aPix(m[0],m[3]);ctx.fillRect(a[0],a[1],(m[2]-m[0])*80,(m[3]-m[1])*80);}
+    ctx.strokeStyle=ink; ctx.lineWidth=4; ctx.lineCap='round';
+    CASA.paredes.forEach(function(s){var a=aPix(s[0],s[1]),b=aPix(s[2],s[3]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();});
+    // rastro real
+    ctx.strokeStyle=accent; ctx.globalAlpha=0.35; ctx.lineWidth=2; ctx.beginPath();
+    est.rastro.forEach(function(p,i){var a=aPix(p[0],p[1]); if(i)ctx.lineTo(a[0],a[1]); else ctx.moveTo(a[0],a[1]);}); ctx.stroke(); ctx.globalAlpha=1;
+    // ruta planeada
+    if(est.plan){ctx.strokeStyle=good;ctx.lineWidth=3;ctx.setLineDash([8,5]);ctx.beginPath();
+      est.plan.forEach(function(p,i){var a=aPix(p[0],p[1]); if(i)ctx.lineTo(a[0],a[1]); else ctx.moveTo(a[0],a[1]);}); ctx.stroke(); ctx.setLineDash([]);
+      est.plan.forEach(function(p){var a=aPix(p[0],p[1]);ctx.fillStyle=good;ctx.beginPath();ctx.arc(a[0],a[1],3.5,0,6.2832);ctx.fill();});}
+    // lidar
+    if(est.scan){ctx.fillStyle=soft;ctx.strokeStyle=accent;ctx.lineWidth=1;est.scan.forEach(function(p){var a=aPix(p[0],p[1]);ctx.beginPath();ctx.arc(a[0],a[1],2,0,6.2832);ctx.fill();ctx.stroke();});}
+    // robot real
+    var r=aPix(est.real.x,est.real.y), rr=ROBOT.radio*80;
+    ctx.fillStyle=accent; ctx.beginPath(); ctx.arc(r[0],r[1],rr,0,6.2832); ctx.fill();
+    ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(r[0],r[1]); ctx.lineTo(r[0]+rr*Math.cos(est.real.th),r[1]-rr*Math.sin(est.real.th)); ctx.stroke();
+    if(est.t-est.choqueT<0.5){ctx.strokeStyle=warm;ctx.lineWidth=4;ctx.beginPath();ctx.arc(r[0],r[1],rr+5,0,6.2832);ctx.stroke();}
+    // pose estimada
+    var E=estimada(), e=aPix(E.x,E.y);
+    ctx.strokeStyle=warm; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(e[0],e[1],rr,0,6.2832); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(e[0],e[1]); ctx.lineTo(e[0]+rr*Math.cos(E.th),e[1]-rr*Math.sin(E.th)); ctx.stroke();
+  }
+  function texto(){
+    var E=estimada(), err=Math.hypot(E.x-est.real.x,E.y-est.real.y);
+    var edadCmd=en.controlador?0:est.cmd.edad;
+    var apag=NODOS.filter(function(n){return !en[n.id];}).map(function(n){return n.id;});
+    var aviso='';
+    if(!en.motores) aviso=' Los motores están apagados: nadie obedece.';
+    else if(!en.controlador && est.cmd.edad>=0.5) aviso=' El perro guardián de los motores detuvo la aspiradora: pasaron '+nf(est.cmd.edad,1)+' s sin /cmd_vel.';
+    else if(!en.odometria && est.t-est.hist.odom>0.5 && en.controlador) aviso=' Sin /odom el controlador no tiene desde dónde calcular y manda cero.';
+    else if(apag.indexOf('planificador')>=0 && est.meta && est.planPedido) aviso=' Hay una meta («'+est.meta+'») y nadie publica /plan: la aspiradora se queda esperando.';
+    else if((!en.amcl||!en.lidar) && err>0.15) aviso=' Sin localización la odometría se desvía y el error crece.';
+    var s=document.createElement('span');
+    s.textContent='t = '+nf(est.t,0)+' s · metas cumplidas '+est.hechas+' de 3 · error de pose '+nf(err,2)+' m · choques con el parachoques '+est.choques+' · recorrido '+nf(est.dist,1)+' m · apagados: '+(apag.join(', ')||'ninguno')+'.'+aviso+' '+est.evento;
+    var el=$('out'); el.innerHTML=''; el.appendChild(s);
+  }
+  function redibujar(){dibujar();texto();}
+  function marco(ts){
+    if(!corriendo) return;
+    acum+=Math.min(0.1,(ts-previo)/1000)*(+$('vel').value); previo=ts;
+    while(acum>=DT){paso();acum-=DT;}
+    redibujar(); raf=requestAnimationFrame(marco);
+  }
+
+  /* ====== Controles ====== */
+  var cont=$('nodos');
+  NODOS.forEach(function(n){
+    var l=document.createElement('label'), c=document.createElement('input'); c.type='checkbox'; c.checked=true; c.id='r122-n-'+n.id;
+    c.setAttribute('aria-label','Nodo '+n.id+' en marcha');
+    c.addEventListener('change',function(){
+      en[n.id]=c.checked; l.className=c.checked?'':'r122-off';
+      est.evento=c.checked?('Se vuelve a lanzar el nodo '+n.id+'.'):('Se apaga el nodo '+n.id+' en t = '+nf(est.t,0)+' s.');
+      redibujar();
+    });
+    var t=document.createElement('span'); t.textContent=n.id; var sm=document.createElement('small'); sm.textContent=n.nota;
+    l.appendChild(c); l.appendChild(t); l.appendChild(sm); cont.appendChild(l);
+  });
+  $('vel').addEventListener('input',function(){$('vel-o').textContent=nf(+$('vel').value,0)+'×';});
+  $('play').addEventListener('click',function(){
+    corriendo=!corriendo; this.textContent=corriendo?'Pausa':'Iniciar'; this.setAttribute('aria-pressed',corriendo?'true':'false');
+    if(corriendo){previo=performance.now();raf=requestAnimationFrame(marco);} else cancelAnimationFrame(raf);
+  });
+  function reiniciar(){
+    corriendo=false; cancelAnimationFrame(raf); var b=$('play'); b.textContent='Iniciar'; b.setAttribute('aria-pressed','false');
+    nuevo(); acum=0;
+    raiz.querySelectorAll('#r122-nodos input').forEach(function(c){c.checked=true;c.parentNode.className='';}); NODOS.forEach(function(n){en[n.id]=true;});
+    redibujar();
+  }
+  $('reset').addEventListener('click',reiniciar);
+  $('sem').addEventListener('click',function(){semilla++;reiniciar();});
+  $('m1').addEventListener('click',function(){pedirMeta('cocina');redibujar();});
+  $('m2').addEventListener('click',function(){pedirMeta('dormitorio');redibujar();});
+  $('m3').addEventListener('click',function(){pedirMeta('base');redibujar();});
+  if(window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redibujar);
+  new MutationObserver(redibujar).observe(document.documentElement,{attributes:true,attributeFilter:['class','data-theme','data-tema']});
+
+  nuevo(); redibujar();
+  // para pruebas: avanza sin animación, apaga nodos y lee el estado
+  raiz.__sim={
+    avanzar:function(s){var n=Math.round(s/DT);for(var i=0;i<n;i++)paso();redibujar();},
+    apagar:function(id,v){en[id]=!!v;var c=raiz.querySelector('#r122-n-'+id);c.checked=!!v;redibujar();},
+    meta:function(m){pedirMeta(m);},
+    estado:function(){var E=estimada();return {t:est.t,err:Math.hypot(E.x-est.real.x,E.y-est.real.y),hechas:est.hechas,choques:est.choques,dist:est.dist,x:est.real.x,y:est.real.y,meta:est.meta,cola:est.cola.length};}
+  };
+})();
+</script>
+</body>
+</html>

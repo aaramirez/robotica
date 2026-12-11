@@ -1,0 +1,1175 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Qué es un robot · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="que-es-un-robot">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 01 DE 12</span><h1>Qué es un robot: sentir, pensar, actuar</h1><p class="lede">Una aspiradora recorre una casa de ocho por seis metros sin saber dónde está. No tiene mapa, no ve la silla hasta que casi la toca y, aun así, en diez minutos limpia cerca de la mitad del piso, más o menos según el azar. Este capítulo define qué es un robot, repasa de dónde viene, separa sus familias, describe el ciclo de sentir, pensar y actuar que todos comparten y presenta la casa, la aspiradora y las cifras que acompañarán todo el curso. Termina con la idea que lo une todo: el mundo es incierto, y por eso la robótica es probabilística.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>Este capítulo abre el hilo del curso: la <b>aspiradora</b>, un punto que obedece órdenes y que a lo largo de los doce capítulos gana ruedas, sensores, un controlador, un filtro, un mapa y un planificador. Aquí le damos su cuerpo, su casa y su primer comportamiento, el más torpe de todos: avanzar y, al chocar, girar al azar.</p></div></section>
+<section><h2>Historia: de los autómatas al Unimate, Shakey y los robots de bodega</h2><div class="analogia"><b>Imagínalo así</b><p>Piensa en la historia de la robótica como la de un niño que aprende a moverse en una casa. Primero repite un gesto, igual cada vez (los autómatas). Después aprende a repetir un trabajo útil sin cansarse (el brazo de fábrica). Más tarde empieza a mirar y a decidir (Shakey). Y al final sale de la sala y trabaja entre gente (el robot de bodega, la aspiradora).</p></div><div class="prose"><p>Los <b>autómatas</b> (<i>automata</i>) son máquinas que repiten una secuencia fija, sin mirar lo que pasa afuera. En 1206 el ingeniero Al-Jazari describió en su libro de artificios mecánicos relojes, fuentes y figuras que servían bebidas; en 1739 Vaucanson mostró en París un pato mecánico que parecía comer y en la década de 1770 la familia Jaquet-Droz construyó figuras que escribían y dibujaban con una leva por letra. Eran maravillosos y ciegos: si alguien movía la hoja, el escritor seguía escribiendo en el aire.</p><p>La palabra «robot» es mucho más reciente. Aparece en la obra de teatro <i>R.U.R.</i> («Robots Universales de Rossum») del checo Karel Čapek, publicada en 1920 y estrenada en Praga en 1921; viene del checo <i>robota</i>, trabajo forzado, y Čapek contó que se la sugirió su hermano Josef. En 1942 Isaac Asimov escribió en el cuento «Runaround» las tres leyes de la robótica, que ya imaginaban una máquina que decide entre órdenes que chocan. Ninguna de las dos cosas era ingeniería, pero fijaron lo que esperamos de un robot: una máquina que trabaja por nosotros y que tiene que juzgar.</p><p>La ingeniería llegó con el <b>Unimate</b>, de George Devol y Joseph Engelberger. Devol solicitó en 1954 la patente de un brazo programable; el primer Unimate empezó a trabajar en una planta de General Motors en 1961, sacando piezas calientes de una máquina de fundición. Era un manipulador que repetía una trayectoria grabada: eficaz, pero tan ciego como un autómata. Lo nuevo era que se podía <b>reprogramar</b> sin rehacer la mecánica.</p><p>El salto a la percepción llegó con <b>Shakey</b>, del Instituto de Investigación de Stanford (SRI, <i>Stanford Research Institute</i>), entre 1966 y 1972: un robot móvil con una cámara y un telémetro que recibía una orden («empuja la caja al otro cuarto»), construía un modelo de su mundo, planeaba una secuencia de acciones y las ejecutaba. De Shakey salieron ideas que usas hoy: el planificador STRIPS y el algoritmo de búsqueda <b>A\</b>* (Hart, Nilsson y Raphael, 1968), que verás en el capítulo 11. También salió una lección dura: planear con un modelo completo era muy lento (una orden sencilla podía llevar mucho tiempo) y se rompía en cuanto el mundo cambiaba.</p><p>Esa lección movió a la comunidad en dos direcciones. Rodney Brooks propuso en 1986 la arquitectura de <b>subsunción</b> (<i>subsumption</i>): olvidar el modelo y apilar comportamientos simples y rápidos, donde los de abajo («no choques») pueden anular a los de arriba. De ahí vienen robots baratos como el <b>Roomba</b>, que iRobot lanzó en 2002. En paralelo, la probabilidad entró en la robótica: en lugar de suponer que se sabe dónde se está, se trabaja con una creencia (capítulos 8 a 10).</p><p>Y los robots salieron de la fábrica enjaulada. <b>Kiva Systems</b> (2003) puso miles de robots móviles a llevar estanterías hasta las personas que arman los pedidos, y Amazon la compró en 2012. Del lado del software, <b>ROS</b> (<i>Robot Operating System</i>, sistema operativo para robots) nació en Willow Garage entre 2007 y 2010 para que cada laboratorio dejara de reescribir los mismos controladores, y <b>ROS 2</b> tuvo su primera distribución estable en 2017 con una arquitectura pensada para robots que trabajan de verdad (capítulo 12).</p></div><figure class="fig fig-esquema" id="01-diagrama-3"><div class="lienzo"><svg viewBox="0 0 900 430" style="min-width:760px" role="img" aria-label="Línea de tiempo de la robótica: 1920 la palabra «robot» en la obra R.U.R. de Čapek; 1942 las tres leyes de Asimov; 1961 el Unimate en una fábrica de General Motors; 1966 a 1972 el robot Shakey del SRI; 1968 el algoritmo A*; 1986 la arquitectura de subsunción de Brooks; 2002 la aspiradora Roomba; 2003 los robots de bodega de Kiva Systems; 2007 a 2010 ROS; 2017 la primera distribución estable de ROS 2." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d3-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a01d3-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a01d3-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a01d3-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">OCHENTA AÑOS DE ROBOTS, DE LA PALABRA A LA ASPIRADORA</text>
+<path d="M30 215L870 215" class="ln" style="stroke-width:3"/>
+<circle cx="90" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M90 208L90 150" class="ln"/>
+<text x="90" y="66" class="t t-b" text-anchor="middle" style="fill:var(--accent)">1920</text>
+<text x="90" y="86" class="t t-b" text-anchor="middle">R.U.R.</text>
+<text x="90" y="106" class="t t-s" text-anchor="middle">Čapek inventa</text>
+<text x="90" y="121" class="t t-s" text-anchor="middle">la palabra «robot»</text>
+<circle cx="193" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M193 222L193 280" class="ln"/>
+<text x="193" y="306" class="t t-b" text-anchor="middle" style="fill:var(--accent)">1942</text>
+<text x="193" y="326" class="t t-b" text-anchor="middle">Asimov</text>
+<text x="193" y="346" class="t t-s" text-anchor="middle">las tres leyes en</text>
+<text x="193" y="361" class="t t-s" text-anchor="middle">«Runaround»</text>
+<circle cx="296" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M296 208L296 150" class="ln"/>
+<text x="296" y="66" class="t t-b" text-anchor="middle" style="fill:var(--accent)">1961</text>
+<text x="296" y="86" class="t t-b" text-anchor="middle">Unimate</text>
+<text x="296" y="106" class="t t-s" text-anchor="middle">primer brazo industrial</text>
+<text x="296" y="121" class="t t-s" text-anchor="middle">en General Motors</text>
+<circle cx="399" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M399 222L399 280" class="ln"/>
+<text x="399" y="306" class="t t-b" text-anchor="middle" style="fill:var(--accent)">1966-72</text>
+<text x="399" y="326" class="t t-b" text-anchor="middle">Shakey</text>
+<text x="399" y="346" class="t t-s" text-anchor="middle">SRI, 1966-1972: sentir,</text>
+<text x="399" y="361" class="t t-s" text-anchor="middle">planear (A*, 1968), actuar</text>
+<circle cx="502" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M502 208L502 150" class="ln"/>
+<text x="502" y="66" class="t t-b" text-anchor="middle" style="fill:var(--accent)">1986</text>
+<text x="502" y="86" class="t t-b" text-anchor="middle">Subsunción</text>
+<text x="502" y="106" class="t t-s" text-anchor="middle">Brooks: capas</text>
+<text x="502" y="121" class="t t-s" text-anchor="middle">reactivas</text>
+<circle cx="605" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M605 222L605 280" class="ln"/>
+<text x="605" y="306" class="t t-b" text-anchor="middle" style="fill:var(--accent)">2002</text>
+<text x="605" y="326" class="t t-b" text-anchor="middle">Roomba</text>
+<text x="605" y="346" class="t t-s" text-anchor="middle">la aspiradora llega</text>
+<text x="605" y="361" class="t t-s" text-anchor="middle">a millones de casas</text>
+<circle cx="708" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M708 208L708 150" class="ln"/>
+<text x="708" y="66" class="t t-b" text-anchor="middle" style="fill:var(--accent)">2003</text>
+<text x="708" y="86" class="t t-b" text-anchor="middle">Kiva</text>
+<text x="708" y="106" class="t t-s" text-anchor="middle">robots de bodega</text>
+<text x="708" y="121" class="t t-s" text-anchor="middle">(Amazon, 2012)</text>
+<circle cx="811" cy="215" r="7" class="caja" style="fill:var(--accent);stroke:var(--accent)"/>
+<path d="M811 222L811 280" class="ln"/>
+<text x="811" y="306" class="t t-b" text-anchor="middle" style="fill:var(--accent)">2007-10</text>
+<text x="811" y="326" class="t t-b" text-anchor="middle">ROS</text>
+<text x="811" y="346" class="t t-s" text-anchor="middle">2007-2010; ROS 2</text>
+<text x="811" y="361" class="t t-s" text-anchor="middle">estable en 2017</text>
+<text x="450" y="412" class="t t-s t-m" text-anchor="middle">La línea no está a escala. Shakey (1966-1972) y ROS (2007-2010) cubren un periodo.</text>
+</svg></div><figcaption><b>Una historia en ocho hitos.</b> De 1920 a 2017: la palabra «robot», las leyes de Asimov, el Unimate (1961), Shakey y A\* (1966-1972), la subsunción de Brooks (1986), el Roomba (2002), los robots de bodega de Kiva (2003) y ROS (2007-2010) y ROS 2 (2017). Arriba y abajo se alternan para que quepan los textos; la línea no está a escala.</figcaption></figure><div class="prose"><p><b>¿Qué es, entonces, un robot?</b> Una definición útil para este curso: una máquina que <b>percibe</b> su entorno con sensores, <b>decide</b> con un programa y <b>actúa</b> sobre el mundo físico con actuadores, y que repite eso continuamente. Tres cosas quedan fuera. Un programa sin cuerpo (un asistente de chat) no actúa sobre el mundo físico. Un autómata no percibe. Una lavadora con programas fijos percibe poco y no decide casi nada. La frontera es difusa y no importa: lo que importa es el ciclo que veremos en la sección 3.</p></div></section>
+<section><h2>Manipuladores, robots móviles, humanoides y drones</h2><div class="analogia"><b>Imagínalo así</b><p>Compara tres trabajadores. Un cajero de supermercado tiene los pies fijos y los brazos largos: llega a todo lo que está a su alcance (un manipulador). Un repartidor de pizza se mueve por la ciudad pero no levanta nada pesado (un robot móvil). Un obrero de la construcción tiene piernas y brazos y trabaja en suelo irregular (un humanoide). Y un dron es un repartidor al que le quitaron el suelo.</p></div><div class="prose"><p>Los robots se agrupan por <b>cómo se mueven</b>, porque eso decide qué matemática necesitan.</p><p>Un <b>manipulador</b> (<i>manipulator</i>) es un brazo de eslabones rígidos unidos por articulaciones, con la base fija en el suelo o en una mesa. Es el robot industrial clásico: soldar, pintar, mover cajas. Su pregunta central es geométrica: dados los ángulos de las articulaciones, ¿dónde queda la mano? (capítulo 3), y al revés (capítulo 4). Un brazo industrial típico tiene seis articulaciones, las justas para poner la mano en cualquier posición con cualquier orientación.</p><p>Un <b>robot móvil</b> (<i>mobile robot</i>) se desplaza sobre el piso, casi siempre con ruedas. La aspiradora es uno. Su problema es otro: no basta con saber cómo se mueve, hay que saber <b>dónde está</b> en un mundo más grande que el robot (capítulos 8 a 10) y por dónde ir (capítulo 11). Los hay con ruedas, orugas, ruedas omnidireccionales o patas.</p><p>Un <b>robot con piernas</b> (<i>legged robot</i>), como un humanoide o un robot cuadrúpedo, suma un problema de equilibrio: se puede caer. Es la familia con más articulaciones, decenas, y donde la dinámica (capítulo 5) pesa más que la geometría. Un <b>dron</b> (<i>unmanned aerial vehicle</i>, UAV) vuela: un cuadricóptero tiene seis grados de libertad (posición y orientación en el espacio) pero solo cuatro motores para mandarlos, así que no puede ir de lado sin inclinarse primero.</p></div><figure class="fig fig-comparacion" id="01-diagrama-4"><div class="lienzo"><svg viewBox="0 0 900 400" style="min-width:760px" role="img" aria-label="Cuatro familias de robots con su ejemplo y sus grados de libertad. Manipulador industrial: base fija, seis articulaciones. Robot móvil con ruedas, como la aspiradora: tres números de pose (x, y, θ) pero solo dos órdenes (v, ω). Robot con piernas, humanoide: decenas de articulaciones y equilibrio. Dron: seis grados de libertad con cuatro entradas." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d4-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a01d4-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a01d4-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a01d4-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">CUATRO FAMILIAS DE ROBOTS</text>
+<rect x="20" y="44" width="200" height="330" rx="6" class="caja" />
+<text x="120" y="74" class="t t-b" text-anchor="middle">Manipulador</text>
+<text x="120" y="94" class="t t-s t-m" text-anchor="middle">base fija, brazo</text>
+<rect x="90" y="230" width="60" height="14" rx="3" class="c-fis" />
+<path d="M120 230L110 185L170 150" class="ln" style="stroke:var(--ink);stroke-width:7;stroke-linecap:round;stroke-linejoin:round"/>
+<path d="M120 230L110 185L170 150" class="ln" style="stroke:var(--accent);stroke-width:4;stroke-linecap:round;stroke-linejoin:round"/>
+<circle cx="120" cy="230" r="6" class="caja"/>
+<circle cx="110" cy="185" r="6" class="caja"/>
+<circle cx="170" cy="150" r="5" class="caja" style="fill:var(--warm)"/>
+<text x="120" y="284" class="t t-s" text-anchor="middle">6 articulaciones</text>
+<text x="120" y="299" class="t t-s" text-anchor="middle">ponen la mano en una</text>
+<text x="120" y="314" class="t t-s" text-anchor="middle">posición y un giro</text>
+<rect x="240" y="44" width="200" height="330" rx="6" class="caja" />
+<text x="340" y="74" class="t t-b" text-anchor="middle">Móvil con ruedas</text>
+<text x="340" y="94" class="t t-s t-m" text-anchor="middle">la aspiradora</text>
+<circle cx="340" cy="190" r="48" class="c-red"/>
+<rect x="296" y="184" width="20" height="12" rx="2" class="caja" />
+<rect x="364" y="184" width="20" height="12" rx="2" class="caja" />
+<path d="M340 190L340 134" class="ln" marker-end="url(#a01d4-a)" style="stroke:var(--accent);stroke-width:2"/>
+<text x="348" y="132" class="t t-s" text-anchor="middle">θ</text>
+<text x="340" y="284" class="t t-s" text-anchor="middle">pose: x, y y θ</text>
+<text x="340" y="299" class="t t-s" text-anchor="middle">órdenes: v y ω</text>
+<text x="340" y="314" class="t t-s" text-anchor="middle">solo 2 de 3 a la vez</text>
+<rect x="460" y="44" width="200" height="330" rx="6" class="caja" />
+<text x="560" y="74" class="t t-b" text-anchor="middle">Con piernas</text>
+<text x="560" y="94" class="t t-s t-m" text-anchor="middle">humanoides y perros</text>
+<circle cx="560" cy="144" r="11" class="caja"/>
+<path d="M560 155L560 200M532 168L560 162L588 168M560 200L542 245M560 200L578 245" class="ln" style="stroke:var(--ink);stroke-width:4;stroke-linecap:round"/>
+<text x="560" y="284" class="t t-s" text-anchor="middle">decenas de</text>
+<text x="560" y="299" class="t t-s" text-anchor="middle">articulaciones; el</text>
+<text x="560" y="314" class="t t-s" text-anchor="middle">equilibrio es el reto</text>
+<rect x="680" y="44" width="200" height="330" rx="6" class="caja" />
+<text x="780" y="74" class="t t-b" text-anchor="middle">Dron</text>
+<text x="780" y="94" class="t t-s t-m" text-anchor="middle">cuadricóptero</text>
+<circle cx="780" cy="190" r="10" class="c-red"/>
+<path d="M735 145L825 235M825 145L735 235" class="ln" style="stroke:var(--ink);stroke-width:4"/>
+<circle cx="735" cy="145" r="14" class="c-enl"/>
+<circle cx="825" cy="145" r="14" class="c-enl"/>
+<circle cx="735" cy="235" r="14" class="c-enl"/>
+<circle cx="825" cy="235" r="14" class="c-enl"/>
+<text x="780" y="284" class="t t-s" text-anchor="middle">6 grados de libertad</text>
+<text x="780" y="299" class="t t-s" text-anchor="middle">con 4 motores de</text>
+<text x="780" y="314" class="t t-s" text-anchor="middle">entrada</text>
+<text x="450" y="392" class="t t-s t-m" text-anchor="middle">El curso estudia sobre todo el brazo planar y la aspiradora: son los más claros para aprender la geometría.</text>
+</svg></div><figcaption><b>Cuatro familias de robots.</b> Manipulador (base fija, seis articulaciones), móvil con ruedas (pose de tres números, dos órdenes), con piernas (decenas de articulaciones, el equilibrio es el reto) y dron (seis grados de libertad con cuatro entradas). Cada tarjeta dibuja su silueta y resume lo que la distingue.</figcaption></figure><div class="prose"><p>Hay también robots que no caben en una caja: un vehículo autónomo es un robot móvil con reglas de tráfico, un robot quirúrgico es un manipulador con la mano de un cirujano, un exoesqueleto se lleva puesto. Lo que se aprende aquí sirve para todos porque lo común no son los fierros sino el ciclo y la incertidumbre. El curso recorre dos ejemplos que cubren casi toda la teoría: un <b>brazo planar</b> de dos o tres eslabones (cinemática, jacobiano, control) y una <b>aspiradora</b> de ruedas (localización, mapas, planificación).</p></div></section>
+<section><h2>El ciclo sentir-pensar-actuar y las arquitecturas reactiva, deliberativa e híbrida</h2><div class="analogia"><b>Imagínalo así</b><p>Cuando caminas por tu casa de noche con la luz apagada, haces tres cosas sin pensarlo: tocas la pared (sentir), imaginas dónde está la puerta (pensar) y das un paso corto con una mano adelante (actuar). Con cada paso cambia lo que tocas, y el ciclo vuelve a empezar. Un robot hace exactamente eso, pero con números y varias veces por segundo.</p></div><div class="prose"><p>Todo robot es un <b>ciclo cerrado</b> (<i>closed loop</i>): lo que hace cambia lo que siente, y lo que siente cambia lo que hace. La figura lo muestra con la aspiradora. Los <b>sensores</b> (<i>sensors</i>) convierten el mundo en números: el lidar mide distancias, los codificadores cuentan cuánto giró cada rueda, el parachoques dice si chocó y el giróscopo mide cuánto gira el cuerpo. <b>Percibir</b> es convertir esos números en una idea del mundo: dónde estoy, qué hay alrededor. <b>Decidir</b> es escoger qué hacer a partir de esa idea. <b>Controlar</b> es convertir esa decisión en órdenes precisas para los motores. Los <b>actuadores</b> (<i>actuators</i>) ejecutan, y al hacerlo cambian el mundo.</p></div><figure class="fig fig-flujo" id="01-diagrama-1"><div class="lienzo"><svg viewBox="0 0 900 470" style="min-width:760px" role="img" aria-label="El ciclo de un robot, aplicado a la aspiradora. De izquierda a derecha: sensores (lidar, codificadores, parachoques, giroscopio), percibir (dónde estoy y qué hay alrededor), decidir (qué hago ahora), controlar (cuánto giran las ruedas) y actuadores (los motores). Los actuadores cambian el mundo, la casa; el mundo vuelve a los sensores. En los sensores el ruido y en los actuadores el deslizamiento introducen incertidumbre en cada vuelta del ciclo." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d1-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a01d1-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a01d1-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a01d1-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL CICLO SENTIR-PENSAR-ACTUAR DE LA ASPIRADORA</text>
+<rect x="22" y="90" width="152" height="112" rx="6" class="c-enl" />
+<text x="98" y="118" class="t t-b" text-anchor="middle">1  Sensores</text>
+<text x="98" y="148" class="t t-s" text-anchor="middle">lidar, codificadores,</text>
+<text x="98" y="163" class="t t-s" text-anchor="middle">parachoques, giroscopio</text>
+<path d="M175 146L197 146" class="ln" marker-end="url(#a01d1-m)"/>
+<rect x="198" y="90" width="152" height="112" rx="6" class="c-red" />
+<text x="274" y="118" class="t t-b" text-anchor="middle">2  Percibir</text>
+<text x="274" y="148" class="t t-s" text-anchor="middle">¿dónde estoy?</text>
+<text x="274" y="163" class="t t-s" text-anchor="middle">¿qué hay alrededor?</text>
+<path d="M351 146L373 146" class="ln" marker-end="url(#a01d1-m)"/>
+<rect x="374" y="90" width="152" height="112" rx="6" class="c-red" />
+<text x="450" y="118" class="t t-b" text-anchor="middle">3  Decidir</text>
+<text x="450" y="148" class="t t-s" text-anchor="middle">¿a dónde voy?</text>
+<text x="450" y="163" class="t t-s" text-anchor="middle">¿giro o sigo recto?</text>
+<path d="M527 146L549 146" class="ln" marker-end="url(#a01d1-m)"/>
+<rect x="550" y="90" width="152" height="112" rx="6" class="c-red" />
+<text x="626" y="118" class="t t-b" text-anchor="middle">4  Controlar</text>
+<text x="626" y="148" class="t t-s" text-anchor="middle">velocidad de cada</text>
+<text x="626" y="163" class="t t-s" text-anchor="middle">rueda, 20 veces por s</text>
+<path d="M703 146L725 146" class="ln" marker-end="url(#a01d1-m)"/>
+<rect x="726" y="90" width="152" height="112" rx="6" class="c-fis" />
+<text x="802" y="118" class="t t-b" text-anchor="middle">5  Actuadores</text>
+<text x="802" y="148" class="t t-s" text-anchor="middle">dos motores y</text>
+<text x="802" y="163" class="t t-s" text-anchor="middle">dos ruedas</text>
+<path d="M22 70L174 70" class="ln" style="stroke:var(--c-enl);stroke-width:3"/>
+<text x="98" y="62" class="t t-xs t-b k-enl" text-anchor="middle">SENTIR</text>
+<path d="M198 70L702 70" class="ln" style="stroke:var(--c-red);stroke-width:3"/>
+<text x="450" y="62" class="t t-xs t-b k-red" text-anchor="middle">PENSAR</text>
+<path d="M726 70L878 70" class="ln" style="stroke:var(--c-fis);stroke-width:3"/>
+<text x="802" y="62" class="t t-xs t-b k-fis" text-anchor="middle">ACTUAR</text>
+<text x="62" y="226" class="t t-s" text-anchor="start" style="fill:var(--warm)">ruido: σ = 2 cm en el lidar</text>
+<text x="840" y="226" class="t t-s" text-anchor="end" style="fill:var(--warm)">las ruedas patinan</text>
+<text x="450" y="226" class="t t-s" text-anchor="middle" style="fill:var(--warm)">lo que cree no es lo que hay</text>
+<rect x="22" y="330" width="856" height="80" rx="6" class="caja" />
+<text x="450" y="358" class="t t-b" text-anchor="middle">El mundo: la casa, la silla, el sofá, las paredes… y lo que se mueve sin avisar</text>
+<text x="450" y="382" class="t t-s t-m" text-anchor="middle">el ciclo se cierra aquí: lo que el robot hace cambia lo que el robot siente</text>
+<path d="M852 203L852 330" class="ln" marker-end="url(#a01d1-a)" style="stroke:var(--accent);stroke-width:2"/>
+<text x="840" y="276" class="t t-s" text-anchor="end">mueve al robot</text>
+<path d="M48 330L48 204" class="ln" marker-end="url(#a01d1-a)" style="stroke:var(--accent);stroke-width:2"/>
+<text x="60" y="276" class="t t-s" text-anchor="start">luz del lidar que rebota</text>
+<text x="450" y="450" class="t t-s t-m" text-anchor="middle">Un robot no es un programa que se ejecuta una vez: es este ciclo, repetido sin parar.</text>
+</svg></div><figcaption><b>El ciclo de un robot, con la aspiradora.</b> Cinco etapas de izquierda a derecha: sensores (lidar, codificadores, parachoques, giroscopio), percibir, decidir, controlar y actuadores (dos motores). Los actuadores empujan al robot por el mundo y el mundo devuelve luz al lidar, así que el ciclo se cierra. En naranja, dónde entra la incertidumbre: el ruido del sensor, lo que el robot cree y el deslizamiento de las ruedas.</figcaption></figure><div class="prose"><p>La pregunta de diseño es <b>cuánto pensar entre sentir y actuar</b>. Hay tres respuestas clásicas.</p><p><b>Reactiva</b> (<i>reactive</i>): casi nada. Las lecturas se conectan con reglas directas («si el parachoques toca, retrocede y gira»). Es rápida (responde en milisegundos), barata y sorprendentemente capaz, pero no tiene memoria ni plan: no sabe qué ya limpió, y puede entrar mil veces al mismo rincón. La arquitectura de subsunción de Brooks es la versión ordenada: capas de reglas donde la de más abajo (evitar choques) manda sobre la de arriba (explorar).</p><p><b>Deliberativa</b> (<i>deliberative</i>), también llamada <i>sense-plan-act</i> (sentir, planear, actuar): se construye un modelo del mundo, se planea una ruta completa con un algoritmo de búsqueda y recién entonces se ejecuta. Es la herencia de Shakey. Planea bien cuando el mundo es conocido y quieto, pero cada ciclo es lento y un cambio inesperado (alguien deja una mochila en el pasillo) invalida el plan.</p><p><b>Híbrida</b> (<i>hybrid</i>): las dos, en capas. Una capa lenta (una vez por segundo) mantiene el mapa y la ruta global; una capa rápida (veinte veces por segundo) esquiva lo que aparece y sigue la ruta. Es lo que usan casi todos los robots serios, incluida la pila de navegación Nav2 de ROS 2, con su planificador global y su controlador local (capítulo 12).</p></div><figure class="fig fig-comparacion" id="01-diagrama-2"><div class="lienzo"><svg viewBox="0 0 900 480" style="min-width:760px" role="img" aria-label="Tres arquitecturas de control. Reactiva: los sensores se conectan casi directo a los actuadores mediante reglas, responde en milisegundos pero no tiene memoria ni plan. Deliberativa: sensores, modelo del mundo, planificador y ejecución; planea bien pero tarda segundos y falla si el mundo cambia. Híbrida: una capa deliberativa lenta (mapa y ruta) y una capa reactiva rápida (evitar obstáculos), que juntas mandan a los actuadores." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d2-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a01d2-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a01d2-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a01d2-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">TRES FORMAS DE ORGANIZAR EL PENSAR</text>
+<rect x="20" y="44" width="280" height="40" rx="6" class="c-enl" />
+<text x="160.0" y="70" class="t t-b" text-anchor="middle">Reactiva</text>
+<text x="160.0" y="104" class="t t-s t-m" text-anchor="middle">sentir → actuar</text>
+<rect x="310" y="44" width="280" height="40" rx="6" class="c-red" />
+<text x="450.0" y="70" class="t t-b" text-anchor="middle">Deliberativa</text>
+<text x="450.0" y="104" class="t t-s t-m" text-anchor="middle">sentir → modelar → planear → actuar</text>
+<rect x="600" y="44" width="280" height="40" rx="6" class="c-tra" />
+<text x="740.0" y="70" class="t t-b" text-anchor="middle">Híbrida</text>
+<text x="740.0" y="104" class="t t-s t-m" text-anchor="middle">planear despacio, reaccionar rápido</text>
+<rect x="85" y="130" width="150" height="34" rx="6" class="caja" />
+<text x="160.0" y="151.0" class="t t-s" text-anchor="middle">Sensores</text>
+<rect x="85" y="210" width="150" height="34" rx="6" class="c-enl" />
+<text x="160.0" y="231.0" class="t t-s" text-anchor="middle">Reglas: si choca, gira</text>
+<rect x="85" y="290" width="150" height="34" rx="6" class="caja" />
+<text x="160.0" y="311.0" class="t t-s" text-anchor="middle">Actuadores</text>
+<path d="M160 164L160 209" class="ln" marker-end="url(#a01d2-m)"/>
+<path d="M160 244L160 289" class="ln" marker-end="url(#a01d2-m)"/>
+<text x="160" y="350" class="t t-s" text-anchor="middle">respuesta: milisegundos</text>
+<text x="160" y="365" class="t t-s" text-anchor="middle">sin mapa y sin memoria</text>
+<text x="160" y="380" class="t t-s" text-anchor="middle">se atasca en un rincón</text>
+<rect x="375" y="130" width="150" height="34" rx="6" class="caja" />
+<text x="450.0" y="151.0" class="t t-s" text-anchor="middle">Sensores</text>
+<rect x="375" y="178" width="150" height="34" rx="6" class="c-red" />
+<text x="450.0" y="199.0" class="t t-s" text-anchor="middle">Modelo del mundo (mapa)</text>
+<rect x="375" y="226" width="150" height="34" rx="6" class="c-red" />
+<text x="450.0" y="247.0" class="t t-s" text-anchor="middle">Planificador</text>
+<rect x="375" y="274" width="150" height="34" rx="6" class="c-red" />
+<text x="450.0" y="295.0" class="t t-s" text-anchor="middle">Ejecución</text>
+<rect x="375" y="322" width="150" height="34" rx="6" class="caja" />
+<text x="450.0" y="343.0" class="t t-s" text-anchor="middle">Actuadores</text>
+<path d="M450 164L450 177" class="ln" marker-end="url(#a01d2-m)"/>
+<path d="M450 212L450 225" class="ln" marker-end="url(#a01d2-m)"/>
+<path d="M450 260L450 273" class="ln" marker-end="url(#a01d2-m)"/>
+<path d="M450 308L450 321" class="ln" marker-end="url(#a01d2-m)"/>
+<text x="450" y="392" class="t t-s" text-anchor="middle">respuesta: segundos</text>
+<text x="450" y="407" class="t t-s" text-anchor="middle">planea la ruta óptima</text>
+<text x="450" y="422" class="t t-s" text-anchor="middle">frágil si el mundo cambia</text>
+<rect x="630" y="118" width="220" height="72" rx="6" class="c-tra" />
+<text x="740" y="140" class="t t-s t-b" text-anchor="middle">Capa deliberativa (1 Hz)</text>
+<text x="740" y="160" class="t t-s" text-anchor="middle">mapa, localización, ruta</text>
+<text x="740" y="175" class="t t-s" text-anchor="middle">hasta la cocina</text>
+<rect x="630" y="214" width="220" height="72" rx="6" class="c-enl" />
+<text x="740" y="236" class="t t-s t-b" text-anchor="middle">Capa reactiva (20 Hz)</text>
+<text x="740" y="256" class="t t-s" text-anchor="middle">evitar la silla, frenar</text>
+<text x="740" y="271" class="t t-s" text-anchor="middle">ante un obstáculo</text>
+<rect x="665" y="322" width="150" height="34" rx="6" class="caja" />
+<text x="740.0" y="343.0" class="t t-s" text-anchor="middle">Actuadores</text>
+<path d="M740 191L740 213" class="ln" marker-end="url(#a01d2-m)"/>
+<path d="M630 250L612 250L612 339L664 339" class="ln" marker-end="url(#a01d2-m)" style="stroke:var(--c-enl);stroke-width:2"/>
+<path d="M850 250L868 250L868 339L816 339" class="ln" style="stroke:var(--c-enl);stroke-width:2"/>
+<text x="740" y="392" class="t t-s" text-anchor="middle">lo mejor de las dos</text>
+<text x="740" y="407" class="t t-s" text-anchor="middle">así es Nav2: planificador</text>
+<text x="740" y="422" class="t t-s" text-anchor="middle">global y controlador local</text>
+<text x="450" y="462" class="t t-s t-m" text-anchor="middle">Brooks propuso en 1986 la arquitectura de subsunción: capas reactivas simples, las de abajo mandan en una emergencia.</text>
+</svg></div><figcaption><b>Tres arquitecturas.</b> La reactiva une sensores y actuadores con reglas; la deliberativa pasa por un modelo y un planificador; la híbrida combina una capa deliberativa lenta con una reactiva rápida que comparten los actuadores. Cada columna resume la rapidez de respuesta y su punto débil.</figcaption></figure><div class="prose"><p>Para sentir qué puede lograr una arquitectura puramente reactiva, mira el <b>vehículo de Braitenberg</b>. El neurocientífico Valentino Braitenberg describió en su libro <i>Vehicles</i> (1984) máquinas de pensamiento: un carrito con dos sensores de luz y dos ruedas, y cables que conectan cada sensor con una rueda. Según cómo se cablee (del mismo lado o cruzado, excitando o frenando), el carrito huye de la luz, la persigue, se queda mirándola o la rodea. Parece tener emociones, y no tiene nada más que cuatro cables. Esa es la lección: un comportamiento aparentemente inteligente puede surgir de la interacción entre un cuerpo simple y su entorno, sin un solo plan.</p></div><div class="lab" id="01-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Comportamientos de Braitenberg: conecta sensores de luz a las ruedas y mira al vehículo huir o perseguir</h3></div><p class="hint">Empieza en «2a · Miedo» y pulsa Iniciar: cada sensor acelera la rueda de su lado, así que el vehículo se aleja de la luz. Cambia a «2b · Agresión» (cables cruzados): ahora va hacia la luz y acelera al llegar. «3a · Amor» usa cables que frenan: se acerca despacio y se detiene mirándola a unos 0,6 m. «3b · Explorador» se desvía y se frena si queda de frente. Arrastra la luz a otro lugar mientras corre y sube la ganancia a 4: el mismo cable da un comportamiento más brusco. Agrega la segunda luz y mira cuál gana.</p><style>
+[id="01-lab-1"] .r1l1-lienzo{display:grid;gap:6px}
+[id="01-lab-1"] #r1l1-c{width:100%;max-width:640px;height:auto;aspect-ratio:4/3;touch-action:none;cursor:grab;border:1px solid var(--line)}
+[id="01-lab-1"] .r1l1-nota{font:500 .8rem var(--f-display);color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Cableado
+    <select id="r1l1-modo" aria-label="Cableado de los sensores a las ruedas">
+      <option value="miedo">2a · Directo, excitador (miedo)</option>
+      <option value="agresion">2b · Cruzado, excitador (agresión)</option>
+      <option value="amor">3a · Directo, inhibidor (amor)</option>
+      <option value="explorador">3b · Cruzado, inhibidor (explorador)</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <label class="ctl">Ganancia <output id="r1l1-g-o">2,0</output><input id="r1l1-g" type="range" min="0.5" max="4" step="0.1" value="2" aria-label="Ganancia entre el sensor y la rueda"></label>
+  <label class="ctl">Apertura de los sensores <output id="r1l1-a-o">35°</output><input id="r1l1-a" type="range" min="10" max="70" step="5" value="35" aria-label="Ángulo de cada sensor respecto del frente, en grados"></label>
+  <label class="ctl">Velocidad de la simulación <output id="r1l1-x-o">×4</output><input id="r1l1-x" type="range" min="1" max="12" step="1" value="4" aria-label="Pasos de simulación por cuadro"></label>
+</div>
+<div class="opciones">
+  <label><span><input type="checkbox" id="r1l1-dos"> Segunda luz</span></label>
+  <label><span><input type="checkbox" id="r1l1-rastro" checked> Mostrar el rastro</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r1l1-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r1l1-rei">Reiniciar</button>
+  <button type="button" id="r1l1-sem">Otra semilla</button>
+</div>
+<div class="r1l1-lienzo">
+  <canvas id="r1l1-c" width="640" height="480" role="img" aria-label="Cuarto de 6,4 por 4,8 metros visto desde arriba con un vehículo de dos ruedas y dos sensores de luz, y una o dos luces que se arrastran con el dedo o el ratón. En la esquina, el cableado elegido entre sensores y ruedas"></canvas>
+  <span class="r1l1-nota">Arrastra la luz con el ratón o el dedo. El vehículo no ve las paredes: solo rebota.</span>
+</div>
+<div class="readout texto" id="r1l1-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Grados de libertad, espacio de trabajo y espacio de configuraciones</h2><div class="analogia"><b>Imagínalo así</b><p>Para describir dónde está un libro sobre una mesa necesitas tres datos: a qué distancia del borde izquierdo, a qué distancia del borde de abajo y hacia dónde apunta el lomo. Si lo levantas y lo giras en el aire, necesitas seis. Ese número mínimo de datos independientes es lo que se llama grado de libertad.</p></div><div class="prose"><p>Los <b>grados de libertad</b> (<i>degrees of freedom</i>, DOF o GDL) de un sistema son los números independientes que hacen falta para dar su configuración. Un cuerpo rígido en un plano tiene 3 (x, y y un ángulo); en el espacio, 6 (tres posiciones y tres giros). Para un mecanismo de eslabones, la <b>fórmula de Grübler</b> (<i>Grübler-Kutzbach criterion</i>) cuenta: tantos grados como tenía cada eslabón libre menos lo que quitan las articulaciones. En el plano, con <span class="math">N</span> eslabones (contando la base), <span class="math">J</span> articulaciones y <span class="math">f_i</span> grados de libertad de cada articulación,</p><div class="math-display">\text{GDL} = 3\,(N - 1 - J) + \sum_i f_i .</div><p>El brazo de dos eslabones tiene base y dos eslabones (<span class="math">N = 3</span>) y dos articulaciones de giro con <span class="math">f_i = 1</span>, entonces <span class="math">3\,(3 - 1 - 2) + 2 = 2</span>: dos ángulos bastan, <span class="math">q_1</span> y <span class="math">q_2</span>. El de tres eslabones tiene 3.</p><p>Distinguimos tres espacios. La <b>configuración</b> (<i>configuration</i>) es el conjunto de valores que describe al robot completo, por ejemplo <span class="math">(q_1, q_2)</span> para el brazo o <span class="math">(x, y, \theta)</span> para la aspiradora. El <b>espacio de configuraciones</b> (<i>configuration space</i>, C-space) es el conjunto de todas las configuraciones posibles. El <b>espacio de trabajo</b> (<i>workspace</i>) es el conjunto de puntos del mundo que el robot puede alcanzar con su punta.</p><p>Para el brazo de <span class="math">l_1</span> = 0,4 m y <span class="math">l_2</span> = 0,3 m, el espacio de trabajo es un anillo, los puntos entre 0,1 y 0,7 m de la base: <span class="math">|l_1 - l_2|</span> y <span class="math">l_1 + l_2</span>. Con <span class="math">q_2 = 0</span> está estirado y llega a 0,7 m; con <span class="math">q_2 = 180°</span> está plegado sobre sí mismo y la punta queda a 0,1 m. El espacio de configuraciones del mismo brazo es un <b>toro</b> (un cuadrado en el que los lados opuestos son el mismo, porque 180° y −180° son el mismo ángulo). Y el de la aspiradora es el plano por un círculo, <span class="math">\mathbb{R}^2 \times S^1</span>, con tres números aunque solo tenga dos motores. Esto último es importante y vuelve en el capítulo 3: una aspiradora tiene <b>tres</b> grados de libertad de pose pero solo se puede mandar con <b>dos</b> números (la velocidad <span class="math">v</span> y el giro <span class="math">\omega</span>), así que no puede deslizarse de lado.</p></div><figure class="fig fig-esquema" id="01-diagrama-6"><div class="lienzo"><svg viewBox="0 0 900 420" style="min-width:760px" role="img" aria-label="Dos formas de ver el mismo brazo de dos articulaciones. A la izquierda, el espacio de trabajo: el brazo en el plano con su punta en una posición (x, y). A la derecha, el espacio de configuraciones: un cuadrado cuyos ejes son los ángulos q1 y q2, donde el brazo entero es un solo punto; los lados opuestos del cuadrado se identifican (180 grados y menos 180 grados son lo mismo), de modo que el espacio es un toro. Abajo, el espacio de configuraciones de la aspiradora: el plano por un círculo de orientaciones." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d6-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a01d6-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a01d6-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a01d6-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL MISMO BRAZO EN EL ESPACIO DE TRABAJO Y EN EL DE CONFIGURACIONES</text>
+<rect x="20" y="44" width="400" height="300" rx="6" class="caja" />
+<text x="220" y="68" class="t t-b" text-anchor="middle">Espacio de trabajo: el mundo</text>
+<path d="M150 290L227.1 198.1L196.4 113.5" class="ln" style="stroke:var(--ink);stroke-width:9;stroke-linecap:round;stroke-linejoin:round"/>
+<path d="M150 290L227.1 198.1L196.4 113.5" class="ln" style="stroke:var(--accent);stroke-width:5;stroke-linecap:round;stroke-linejoin:round"/>
+<circle cx="150" cy="290" r="7" class="caja"/>
+<circle cx="227.13451316238474" cy="198.07466682572266" r="6" class="caja"/>
+<circle cx="196.35270026307455" cy="113.5023309549909" r="6" class="caja" style="fill:var(--warm)"/>
+<path d="M150 290L240 290" class="ln ln-d"/>
+<path d="M190 290A40 40 0 0 0 175.7 259.4" class="ln"/>
+<text x="202" y="280" class="t t-s" text-anchor="middle">q₁</text>
+<text x="253.13451316238474" y="218.07466682572266" class="t t-s" text-anchor="middle">q₂</text>
+<text x="206.35270026307455" y="103.5023309549909" class="t t-s" text-anchor="start">punta (x, y)</text>
+<text x="220" y="330" class="t t-s t-m" text-anchor="middle">cada punta posible es un punto del plano</text>
+<rect x="480" y="44" width="400" height="300" rx="6" class="caja" />
+<text x="680" y="68" class="t t-b" text-anchor="middle">Espacio de configuraciones: los ángulos</text>
+<rect x="540" y="90" width="210" height="210" rx="2" class="caja" style="fill:var(--card);stroke:var(--accent);stroke-width:2"/>
+<circle cx="674.1666666666666" cy="160.0" r="7" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<text x="684.1666666666666" y="152.0" class="t t-s" text-anchor="start">el brazo entero</text>
+<text x="645.0" y="320" class="t t-s" text-anchor="middle">q₁ de −180° a 180°</text>
+<text x="526" y="195.0" class="t t-s" text-anchor="middle" transform="rotate(-90 526 195.0)">q₂ de −180° a 180°</text>
+<path d="M750 120L772 120" class="ln" marker-end="url(#a01d6-a)" style="stroke:var(--accent)"/>
+<path d="M518 120L540 120" class="ln" marker-end="url(#a01d6-a)" style="stroke:var(--accent)"/>
+<text x="778" y="124" class="t t-s" text-anchor="start">sale y entra</text>
+<text x="680" y="336" class="t t-s t-m" text-anchor="middle">los lados opuestos son el mismo: un toro</text>
+<rect x="20" y="360" width="860" height="46" rx="6" class="c-red" />
+<text x="450" y="380" class="t t-s" text-anchor="middle">La aspiradora: su espacio de configuraciones es el plano por un círculo, (x, y, θ), tres números; el brazo de dos eslabones, un toro de dos.</text>
+<text x="450" y="396" class="t t-s t-m" text-anchor="middle">Un obstáculo en el mundo se convierte en una región prohibida de ese espacio (capítulo 11).</text>
+</svg></div><figcaption><b>El mismo brazo en dos espacios.</b> A la izquierda, el brazo en el plano con sus ángulos <span class="math">q_1</span> y <span class="math">q_2</span> y su punta. A la derecha, el mismo brazo como un único punto de un cuadrado de ángulos cuyos lados opuestos se identifican (un toro). Abajo, la aspiradora: su espacio de configuraciones es el plano por un círculo de orientaciones.</figcaption></figure><div class="prose"><p>¿Por qué importa el C-space? Porque en él el robot completo es <b>un punto</b>. Un obstáculo en el mundo se convierte en una región prohibida del espacio de configuraciones, y «encontrar un camino» pasa a ser «unir dos puntos sin pisar la región prohibida» (capítulo 11).</p></div></section>
+<section><h2>Incertidumbre: por qué la robótica es probabilística</h2><div class="analogia"><b>Imagínalo así</b><p>Intenta caminar diez pasos en línea recta con los ojos cerrados y detente. Casi nunca llegas donde crees: un paso un poco más largo, un pie que gira apenas, el piso resbaloso. Si repites cien veces, no terminarás en un punto sino en una mancha. Un robot sin sensores externos está siempre en esa situación, y un robot con sensores solo la mejora.</p></div><div class="prose"><p>Una aspiradora que fuera perfecta sabría con exactitud dónde está y haría exactamente lo que se le manda. La real no. Las fuentes de <b>incertidumbre</b> (<i>uncertainty</i>) son cuatro.</p><ul><li><b>Los sensores</b> miden con ruido: el lidar de la aspiradora tiene una desviación típica de 2 cm (el cap. 6 lo modela), y a veces falla del todo.</li><li><b>Los actuadores</b> no hacen lo que se les manda: las ruedas patinan, un motor es un poco más rápido que el otro, el piso tiene alfombra.</li><li><b>El modelo</b> es una simplificación: se supone que las ruedas tienen exactamente 3,5 cm de radio y están separadas 23 cm, y no es verdad con precisión de milímetros.</li><li><b>El mundo</b> cambia y es solo parcialmente visible: nadie le avisa de la silla que movieron, y el lidar no ve detrás del sofá.</li></ul><p>Lo grave es cómo se <b>acumula</b>. Un caso con números: si la rueda derecha de la aspiradora es apenas un 1 % mayor que la izquierda, por cada metro que avanza en línea recta su rumbo gira unos 2,5° (<span class="math">0{,}01/0{,}23</span> radianes, con 0,23 m entre las ruedas); tras los 14,8 m de la vuelta a la mesa del capítulo 3, ya lleva unos 37° de rumbo equivocado sin saberlo. Cada error pequeño se suma al anterior y el resultado crece sin límite.</p><p>La respuesta de la robótica a esto, formulada con claridad en el libro <i>Probabilistic Robotics</i> de Thrun, Burgard y Fox (2005), es dejar de pretender que se sabe y <b>representar lo que se ignora</b>. En vez de «el robot está en (2,0; 1,0)», se escribe una <b>creencia</b> (<i>belief</i>): una distribución de probabilidad sobre las posiciones posibles. Moverse <b>agranda</b> la creencia (se sabe menos); medir la <b>achica</b> (se sabe más). Ese ciclo, predecir y corregir, es el corazón de los capítulos 8, 9 y 10, y por eso este curso, que empieza con geometría y control, termina siendo de probabilidad.</p><p>La incertidumbre tiene también una cara práctica: <b>un solo experimento no basta</b>. Con una semilla distinta, la misma aspiradora con las mismas reglas limpia mucho más o mucho menos; lo verás en el laboratorio de más abajo.</p></div></section>
+<section><h2>La aspiradora del curso: ruedas, parachoques, un lidar y una casa</h2><div class="prose"><p>Esta es la aspiradora que recorre el curso. Es <b>circular</b> de 34 cm de diámetro (radio 0,17 m) y se mueve con <b>tracción diferencial</b> (<i>differential drive</i>): dos ruedas fijas de 3,5 cm de radio separadas 23 cm, cada una con su motor, y una rueda libre que solo la sostiene. Si las dos ruedas giran igual, avanza recto; si una gira más rápido, curva; si giran en sentidos opuestos, gira en el sitio. Sus límites son 0,30 m/s de velocidad y 2,0 rad/s de giro.</p><p>Tiene cuatro sensores:</p><ul><li><b>Codificadores</b> (<i>encoders</i>) en cada rueda, de 360 pulsos por vuelta: cada pulso equivale a <span class="math">2\pi \cdot 0{,}035/360</span> = 0,000611 m de recorrido de rueda.</li><li>Un <b>parachoques</b> (<i>bumper</i>) delantero que cierra un contacto al chocar.</li><li>Un <b>giróscopo</b> (<i>gyroscope</i>) en su unidad inercial (IMU, <i>inertial measurement unit</i>), que mide la velocidad de giro del cuerpo.</li><li>Un <b>lidar 2D</b> (<i>LIght Detection And Ranging</i>, detección y medición por luz) en el centro, 9 cm sobre el piso: gira cinco veces por segundo y da 360 rayos, uno por grado, con alcance de 0,12 a 6,0 m y ruido de 2 cm. Una lectura fuera de alcance devuelve 6,0 m, la <b>lectura máxima</b>, que no se dibuja como punto.</li></ul><p>Su ciclo de control y de <b>odometría</b> (<i>odometry</i>, estimar cuánto se movió el robot a partir de cuánto giró cada rueda) corre a 20 Hz, es decir, cada 0,05 s.</p><p>Vive en <b>la casa del curso</b>, vista desde arriba: 8 m de ancho por 6 m de alto. A la izquierda, la <b>sala-comedor</b> (30 m²) con el sofá, la mesa y la silla, esa silla que la aspiradora tiene que esquivar. A la derecha, el <b>dormitorio</b> abajo (con la cama) y la <b>cocina</b> arriba (con el mesón). Hay tres puertas de un metro: sala-dormitorio, sala-cocina y dormitorio-cocina. Todo se mide en metros, segundos y radianes, con el marco <code>map</code> en la esquina inferior izquierda: x a la derecha, y hacia arriba, ángulos antihorarios desde +x, como manda la convención de ROS (la <b>REP 103</b>, <i>ROS Enhancement Proposal</i> 103, propuesta de mejora de ROS que fija unidades y ejes). La <b>base de carga</b> está en la sala, en (0,5; 0,3), y la aspiradora sale de ella mirando hacia +y. En las esquinas hay cuatro <b>balizas</b> de posición conocida que usará el capítulo 8.</p></div><figure class="fig fig-mapa" id="01-diagrama-5"><div class="lienzo"><svg viewBox="0 0 900 650" style="min-width:760px" role="img" aria-label="Plano de la casa del curso vista desde arriba, de 8 por 6 metros. La sala-comedor ocupa la izquierda (x de 0 a 5 m) con el sofá, la mesa y la silla. A la derecha, el dormitorio abajo (y de 0 a 3 m) con la cama y la cocina arriba (y de 3 a 6 m) con el mesón. Hay tres puertas de un metro: sala-dormitorio, sala-cocina y dormitorio-cocina. La base de carga está en (0,5; 0,3) y cuatro balizas B1 a B4 están en las esquinas. La aspiradora mide 34 centímetros de diámetro." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a01d5-m" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-muted"/></marker><marker id="a01d5-a" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="a01d5-w" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="a01d5-g" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA CASA DEL CURSO (8 M × 6 M, VISTA DESDE ARRIBA)</text>
+<rect x="62" y="80" width="420" height="504" rx="0" class="caja" style="fill:var(--card)"/>
+<rect x="482" y="332" width="252" height="252" rx="0" class="d-casa" style="fill-opacity:.35;stroke:none"/>
+<rect x="482" y="80" width="252" height="252" rx="0" class="d-sis" style="fill-opacity:.3;stroke:none"/>
+<rect x="95.6" y="105.19999999999999" width="184.8" height="67.19999999999999" rx="2" class="caja" style="fill:var(--line)"/>
+<text x="188.0" y="142.79999999999995" class="t t-s" text-anchor="middle">sofá</text>
+<rect x="246.8" y="348.8" width="100.79999999999998" height="83.99999999999999" rx="2" class="caja" style="fill:var(--line)"/>
+<text x="297.2" y="394.8" class="t t-s" text-anchor="middle">mesa</text>
+<rect x="364.40000000000003" y="369.8" width="37.799999999999976" height="37.799999999999976" rx="2" class="caja" style="fill:var(--line)"/>
+<rect x="599.6" y="365.6" width="126.0" height="168.0" rx="2" class="caja" style="fill:var(--line)"/>
+<text x="662.6" y="453.6" class="t t-s" text-anchor="middle">cama</text>
+<rect x="490.4" y="88.39999999999998" width="235.20000000000005" height="42.0" rx="2" class="caja" style="fill:var(--line)"/>
+<text x="608.0" y="113.39999999999998" class="t t-s" text-anchor="middle">mesón</text>
+<text x="383.3" y="392.7" class="t t-xs" text-anchor="middle" style="letter-spacing:0">silla</text>
+<path d="M62 584L734 584" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M734 584L734 80" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M734 80L62 80" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M62 80L62 584" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M482 584L482 500.0" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M482 416.0L482 248.0" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M482 164.0L482 80" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M482 332L608.0 332" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<path d="M692.0 332L734 332" class="ln" style="stroke:var(--ink);stroke-width:5;stroke-linecap:round"/>
+<text x="162.8" y="281.59999999999997" class="t t-b t-m" text-anchor="middle">SALA-COMEDOR</text>
+<text x="162.8" y="302.59999999999997" class="t t-s t-m" text-anchor="middle">30 m²</text>
+<text x="608.0" y="563.0" class="t t-xs t-b t-m" text-anchor="middle">DORMITORIO</text>
+<text x="608.0" y="311.0" class="t t-xs t-b t-m" text-anchor="middle">COCINA</text>
+<path d="M482 500L482 416" class="ln" style="stroke:var(--warm);stroke-width:3;stroke-dasharray:3 3"/>
+<text x="490.0" y="462.0" class="t t-s" text-anchor="start">puerta 1 m</text>
+<path d="M482 248L482 164" class="ln" style="stroke:var(--warm);stroke-width:3;stroke-dasharray:3 3"/>
+<text x="490.0" y="210.0" class="t t-s" text-anchor="start">puerta 1 m</text>
+<path d="M608.0 332L692.0 332" class="ln" style="stroke:var(--warm);stroke-width:3;stroke-dasharray:3 3"/>
+<text x="650.0" y="328.0" class="t t-s" text-anchor="middle">puerta</text>
+<rect x="92.0" y="546.8" width="24" height="24" rx="3" class="caja" style="stroke:var(--good);stroke-width:2.5"/>
+<text x="126.0" y="562.8" class="t t-s" text-anchor="start" style="fill:var(--good)">base de carga (0,5; 0,3)</text>
+<circle cx="104.0" cy="534.8" r="14.280000000000001" class="caja" style="fill:var(--accent);stroke:var(--ink)"/>
+<path d="M104.0 534.8L104.0 520.52" class="ln" style="stroke:var(--card);stroke-width:2"/>
+<text x="126.0" y="528.8" class="t t-s" text-anchor="start">la aspiradora</text>
+<path d="M70.4 81.39999999999998L77.4 88.39999999999998L70.4 95.39999999999998L63.400000000000006 88.39999999999998z" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<text x="81.4" y="104.39999999999998" class="t t-s t-b" text-anchor="start">B1</text>
+<path d="M473.6 568.6L480.6 575.6L473.6 582.6L466.6 575.6z" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<text x="462.6" y="566.6" class="t t-s t-b" text-anchor="end">B2</text>
+<path d="M725.6 81.39999999999998L732.6 88.39999999999998L725.6 95.39999999999998L718.6 88.39999999999998z" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<text x="714.6" y="104.39999999999998" class="t t-s t-b" text-anchor="end">B3</text>
+<path d="M725.6 568.6L732.6 575.6L725.6 582.6L718.6 575.6z" class="caja" style="fill:var(--warm);stroke:var(--ink)"/>
+<text x="714.6" y="566.6" class="t t-s t-b" text-anchor="end">B4</text>
+<path d="M62 58L734 58" class="ln" marker-end="url(#a01d5-m)" marker-start="url(#a01d5-m)"/>
+<text x="398" y="52" class="t t-s" text-anchor="middle">8 m</text>
+<path d="M36 80L36 584" class="ln" marker-end="url(#a01d5-m)" marker-start="url(#a01d5-m)"/>
+<text x="30" y="332" class="t t-s" text-anchor="end">6 m</text>
+<path d="M62 584L102 584" class="ln" marker-end="url(#a01d5-a)" style="stroke:var(--accent);stroke-width:2.5"/>
+<path d="M62 584L62 544" class="ln" marker-end="url(#a01d5-a)" style="stroke:var(--accent);stroke-width:2.5"/>
+<text x="108" y="601" class="t t-s t-b" text-anchor="start">x</text>
+<text x="66" y="538" class="t t-s t-b" text-anchor="start">y</text>
+<rect x="764" y="100" width="118" height="150" rx="6" class="caja" />
+<text x="772" y="122" class="t t-s t-b" text-anchor="start">Marco map</text>
+<text x="772" y="140" class="t t-s t-m" text-anchor="start">origen: esquina</text>
+<text x="772" y="155" class="t t-s t-m" text-anchor="start">inferior izquierda</text>
+<text x="772" y="170" class="t t-s t-m" text-anchor="start">x a la derecha</text>
+<text x="772" y="185" class="t t-s t-m" text-anchor="start">y hacia arriba</text>
+<text x="772" y="200" class="t t-s t-m" text-anchor="start">θ antihorario</text>
+<text x="772" y="215" class="t t-s t-m" text-anchor="start">desde +x</text>
+<text x="62" y="624" class="t t-s t-m" text-anchor="start">Los rombos son las balizas B1 a B4, de posición conocida: las usa el capítulo 8.</text>
+</svg></div><figcaption><b>La casa del curso.</b> Sala-comedor a la izquierda (x de 0 a 5 m) con el sofá, la mesa y la silla; dormitorio abajo a la derecha con la cama; cocina arriba a la derecha con el mesón. Tres puertas de 1 m (líneas naranjas), la base de carga (cuadro verde) con la aspiradora a su lado y las cuatro balizas B1 a B4 (rombos). Las medidas, las puertas y los muebles son las mismas en todos los laboratorios y scripts del curso.</figcaption></figure><div class="prose"><p>Para que la casa y la aspiradora sean <b>exactamente</b> las mismas en los doce capítulos, el curso las define una vez, en un script de Python. Lo guardas como <code>casa.py</code> y los demás capítulos lo importan.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Prepara la carpeta <code>robotica</code> y dibuja la casa con un barrido del lidar</h3></div><p>Necesitas Python 3.9 o más reciente (<code>python --version</code> lo dice; si no lo tienes, instálalo desde python.org). Todo es local y gratuito; la instalación baja unos pocos megabytes de NumPy y Matplotlib. Cada capítulo agrega un script a esta carpeta y usa los anteriores.</p><div class="cmds"><div class="cmd-tabs" role="tablist" aria-label="Sistema operativo"><button type="button" role="tab" data-so="win">Windows</button><button type="button" role="tab" data-so="mac linux">macOS y Linux</button></div><div class="cmd-panel" role="tabpanel" data-so="win"><p class="cmd-nota">Windows (PowerShell)</p><div class="cmd-l"><code>cd ~</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>mkdir robotica</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd robotica</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>.venv\Scripts\Activate.ps1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy matplotlib</code><button type="button" class="copiar">Copiar</button></div></div><div class="cmd-panel" role="tabpanel" data-so="mac linux"><div class="cmd-l"><code>cd ~</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>mkdir robotica</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>cd robotica</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python3 -m venv .venv</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>source .venv/bin/activate</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>pip install numpy matplotlib</code><button type="button" class="copiar">Copiar</button></div></div></div><p>Si PowerShell se niega a activar el entorno («la ejecución de scripts está deshabilitada»), escribe <code>Set-ExecutionPolicy -Scope Process RemoteSigned</code>, que solo vale para esa ventana, y repite la línea de <code>Activate.ps1</code>.</p><ol class="steps"><li><span>Guarda este script en la carpeta <code>robotica</code> con el nombre <code>casa.py</code>. No lo cambies: los demás capítulos lo importan.</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""casa.py: la casa y la aspiradora del curso «Robótica» (mismas cifras que los laboratorios).</span>
+<span class="ln"></span>
+<span class="ln">Uso:</span>
+<span class="ln">    python casa.py            dibuja la casa, la base y un barrido del lidar en casa.png</span>
+<span class="ln">    python casa.py --rejilla  guarda además la rejilla de ocupación inflada en rejilla.png</span>
+<span class="ln">Los demás scripts del curso la importan:  from casa import CASA, ROBOT, segmentos, lidar, mover, rejilla</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">CASA = {</span>
+<span class="ln">    "ancho": 8.0, "alto": 6.0,</span>
+<span class="ln">    "paredes": [</span>
+<span class="ln">        (0, 0, 8, 0), (8, 0, 8, 6), (8, 6, 0, 6), (0, 6, 0, 0),</span>
+<span class="ln">        (5, 0, 5, 1.0), (5, 2.0, 5, 4.0), (5, 5.0, 5, 6),</span>
+<span class="ln">        (5, 3, 6.5, 3), (7.5, 3, 8, 3),</span>
+<span class="ln">    ],</span>
+<span class="ln">    "muebles": {</span>
+<span class="ln">        "sofa": (0.4, 4.9, 2.6, 5.7),</span>
+<span class="ln">        "mesa": (2.2, 1.8, 3.4, 2.8),</span>
+<span class="ln">        "silla": (3.6, 2.1, 4.05, 2.55),</span>
+<span class="ln">        "cama": (6.4, 0.6, 7.9, 2.6),</span>
+<span class="ln">        "meson": (5.1, 5.4, 7.9, 5.9),</span>
+<span class="ln">    },</span>
+<span class="ln">    "base": (0.5, 0.3, math.pi / 2),</span>
+<span class="ln">    "balizas": [(0.1, 5.9), (4.9, 0.1), (7.9, 5.9), (7.9, 0.1)],</span>
+<span class="ln">}</span>
+<span class="ln"></span>
+<span class="ln">ROBOT = {</span>
+<span class="ln">    "radio": 0.17, "r_rueda": 0.035, "eje": 0.23, "ticks": 360,</span>
+<span class="ln">    "v_max": 0.30, "w_max": 2.0, "hz_control": 20,</span>
+<span class="ln">    "lidar": {"rayos": 360, "hz": 5, "r_min": 0.12, "r_max": 6.0, "sigma": 0.02},</span>
+<span class="ln">}</span>
+<span class="ln">CELDA = 0.1</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def segmentos():</span>
+<span class="ln">    """Paredes y lados de los muebles como un arreglo N x 4 (x1, y1, x2, y2)."""</span>
+<span class="ln">    s = list(CASA["paredes"])</span>
+<span class="ln">    for a, b, c, d in CASA["muebles"].values():</span>
+<span class="ln">        s += [(a, b, c, b), (c, b, c, d), (c, d, a, d), (a, d, a, b)]</span>
+<span class="ln">    return np.array(s, dtype=float)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def lidar(pose, segs=None, rng=None):</span>
+<span class="ln">    """Barrido de 360 rayos (1 por grado, relativos al frente). Sin ruido si rng es None."""</span>
+<span class="ln">    segs = segmentos() if segs is None else segs</span>
+<span class="ln">    L = ROBOT["lidar"]</span>
+<span class="ln">    x, y, th = pose</span>
+<span class="ln">    ang = th + 2 * np.pi * np.arange(L["rayos"]) / L["rayos"]</span>
+<span class="ln">    dx, dy = np.cos(ang)[:, None], np.sin(ang)[:, None]</span>
+<span class="ln">    x1, y1, x2, y2 = (segs[:, k][None, :] for k in range(4))</span>
+<span class="ln">    ex, ey = x2 - x1, y2 - y1</span>
+<span class="ln">    den = dx * ey - dy * ex</span>
+<span class="ln">    with np.errstate(divide="ignore", invalid="ignore"):</span>
+<span class="ln">        t = ((x1 - x) * ey - (y1 - y) * ex) / den</span>
+<span class="ln">        u = ((x1 - x) * dy - (y1 - y) * dx) / den</span>
+<span class="ln">    ok = (np.abs(den) &gt; 1e-12) &amp; (t &gt; 1e-9) &amp; (u &gt;= 0) &amp; (u &lt;= 1)</span>
+<span class="ln">    d = np.where(ok, t, np.inf).min(axis=1)</span>
+<span class="ln">    if rng is not None:</span>
+<span class="ln">        d = d + rng.normal(0, L["sigma"], d.shape)</span>
+<span class="ln">    return np.where((d &gt; L["r_max"]) | (d &lt; L["r_min"]), L["r_max"], d)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def mover(pose, v, w, dt):</span>
+<span class="ln">    """Un paso exacto del uniciclo (tracción diferencial)."""</span>
+<span class="ln">    x, y, th = pose</span>
+<span class="ln">    if abs(w) &lt; 1e-9:</span>
+<span class="ln">        return (x + v * dt * math.cos(th), y + v * dt * math.sin(th), th)</span>
+<span class="ln">    th2 = th + w * dt</span>
+<span class="ln">    x2 = x + v / w * (math.sin(th2) - math.sin(th))</span>
+<span class="ln">    y2 = y - v / w * (math.cos(th2) - math.cos(th))</span>
+<span class="ln">    return (x2, y2, math.atan2(math.sin(th2), math.cos(th2)))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def rejilla(inflar=0.0):</span>
+<span class="ln">    """Rejilla de ocupación de 10 cm (60 filas x 80 columnas): 1 ocupada, 0 libre. Fila 0 = y entre 0 y 0,1."""</span>
+<span class="ln">    nx, ny = round(CASA["ancho"] / CELDA), round(CASA["alto"] / CELDA)</span>
+<span class="ln">    cx = (np.arange(nx) + 0.5) * CELDA</span>
+<span class="ln">    cy = (np.arange(ny) + 0.5) * CELDA</span>
+<span class="ln">    X, Y = np.meshgrid(cx, cy)</span>
+<span class="ln">    occ = np.zeros((ny, nx), dtype=bool)</span>
+<span class="ln">    for a, b, c, d in CASA["muebles"].values():</span>
+<span class="ln">        occ |= (X &gt;= a) &amp; (X &lt;= c) &amp; (Y &gt;= b) &amp; (Y &lt;= d)</span>
+<span class="ln">    r = inflar + CELDA * 0.5</span>
+<span class="ln">    for x1, y1, x2, y2 in segmentos():</span>
+<span class="ln">        ex, ey = x2 - x1, y2 - y1</span>
+<span class="ln">        t = np.clip(((X - x1) * ex + (Y - y1) * ey) / (ex * ex + ey * ey), 0, 1)</span>
+<span class="ln">        occ |= np.hypot(X - x1 - t * ex, Y - y1 - t * ey) &lt; r</span>
+<span class="ln">    return occ.astype(np.uint8)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def dibujar(ax, pose=None, barrido=None):</span>
+<span class="ln">    from matplotlib.patches import Circle, Rectangle</span>
+<span class="ln"></span>
+<span class="ln">    for a, b, c, d in CASA["muebles"].values():</span>
+<span class="ln">        ax.add_patch(Rectangle((a, b), c - a, d - b, color="#c9c2b4"))</span>
+<span class="ln">    for x1, y1, x2, y2 in CASA["paredes"]:</span>
+<span class="ln">        ax.plot([x1, x2], [y1, y2], color="#333", lw=3)</span>
+<span class="ln">    if pose is not None:</span>
+<span class="ln">        x, y, th = pose</span>
+<span class="ln">        if barrido is not None:</span>
+<span class="ln">            ang = th + 2 * np.pi * np.arange(len(barrido)) / len(barrido)</span>
+<span class="ln">            ok = barrido &lt; ROBOT["lidar"]["r_max"]  # la lectura máxima no es un punto: no se dibuja</span>
+<span class="ln">            ax.scatter(x + barrido[ok] * np.cos(ang[ok]), y + barrido[ok] * np.sin(ang[ok]), s=3, color="#d1495b")</span>
+<span class="ln">        ax.add_patch(Circle((x, y), ROBOT["radio"], color="#2a6fdb"))</span>
+<span class="ln">        ax.plot([x, x + ROBOT["radio"] * math.cos(th)], [y, y + ROBOT["radio"] * math.sin(th)], color="white", lw=2)</span>
+<span class="ln">    ax.set_xlim(-0.2, 8.2)</span>
+<span class="ln">    ax.set_ylim(-0.2, 6.2)</span>
+<span class="ln">    ax.set_aspect("equal")</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    import matplotlib</span>
+<span class="ln">    matplotlib.use("Agg")</span>
+<span class="ln">    import matplotlib.pyplot as plt</span>
+<span class="ln"></span>
+<span class="ln">    base = CASA["base"]</span>
+<span class="ln">    barrido = lidar(base, rng=np.random.default_rng(42))</span>
+<span class="ln">    fig, ax = plt.subplots(figsize=(8, 6))</span>
+<span class="ln">    dibujar(ax, base, barrido)</span>
+<span class="ln">    ax.set_title("La casa del curso y un barrido del lidar desde la base")</span>
+<span class="ln">    fig.savefig("casa.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">    sin_ruido = lidar(base)</span>
+<span class="ln">    print(f"Lidar desde la base (frente, izquierda, atrás, derecha): "</span>
+<span class="ln">          f"{sin_ruido[0]:.2f} {sin_ruido[90]:.2f} {sin_ruido[180]:.2f} {sin_ruido[270]:.2f} m")</span>
+<span class="ln">    g0, g1 = rejilla(), rejilla(ROBOT["radio"])</span>
+<span class="ln">    print(f"Rejilla {g0.shape[1]} x {g0.shape[0]}: {int((g0 == 0).sum())} celdas libres; "</span>
+<span class="ln">          f"infladas con el radio del robot: {int((g1 == 0).sum())}")</span>
+<span class="ln">    if "--rejilla" in sys.argv:</span>
+<span class="ln">        fig2, ax2 = plt.subplots(figsize=(8, 6))</span>
+<span class="ln">        ax2.imshow(g1, origin="lower", extent=(0, 8, 0, 6), cmap="Greys")</span>
+<span class="ln">        ax2.set_title("Rejilla de ocupación inflada (10 cm)")</span>
+<span class="ln">        fig2.savefig("rejilla.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">    print("Listo: casa.png" + (" y rejilla.png" if "--rejilla" in sys.argv else ""))</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 137 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python casa.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>casa.png</code>. Después edita la línea <code>barrido = lidar(base, rng=np.random.default_rng(42))</code> y cambia la pose: cambia la línea <code>base = CASA["base"]</code> por <code>base = (2.0, 1.0, 0.0)</code>, la sala mirando hacia +x, o por <code>(4.5, 2.3, 1.0)</code>, junto a la silla, y vuelve a correr.</span></li></ol><p><b>Qué observar:</b> el programa imprime <code>Lidar desde la base (frente, izquierda, atrás, derecha): 4.60 0.50 0.30 4.50 m</code> (sin ruido): de frente, a 4,60 m, está el sofá; a la izquierda, la pared de x = 0 a 0,50 m; atrás, la pared de y = 0 a 0,30 m; y a la derecha, la pared de x = 5 a 4,50 m. También imprime <code>Rejilla 80 x 60: 3712 celdas libres; infladas con el radio del robot: 2891</code>: de las 4.800 celdas de 10 cm, 3.712 no tocan un mueble ni una pared, y solo 2.891 le sirven al centro de la aspiradora, porque su cuerpo mide 17 cm de radio (el capítulo 11 usa esto para planear). En <code>casa.png</code>, los puntos rojos son las lecturas del lidar; no hay puntos donde la lectura es máxima.</p></div><div class="prose"><p>Con la casa y la aspiradora definidas, queda el primer comportamiento: el reactivo. La <b>aspiradora reactiva</b> avanza a 0,30 m/s; si el paso siguiente la haría chocar, gira en el sitio a 2 rad/s un ángulo al azar entre 90° y 270° y sigue. No tiene mapa, no sabe dónde está ni qué ya limpió. Es la aspiradora más sencilla posible, y mide una cosa importante: cuánto del piso cubre cierta cantidad de tiempo con solo suerte. La medida del curso es la <b>fracción del piso libre limpiado</b> en una rejilla de 5 cm: el piso libre, descontando los muebles, es de 40,44 m². Con la semilla 42, desde la base:</p><div class="tbl"><table><thead><tr><th>Tiempo</th><th>1 min</th><th>5 min</th><th>10 min</th><th>20 min</th></tr></thead><tbody><tr><td>Piso limpio</td><td>12,3 %</td><td>33,2 %</td><td>58,5 %</td><td>76,4 %</td></tr></tbody></table></div><p>La curva sube rápido al principio y se aplana: cada minuto adicional encuentra menos piso sucio y más piso ya pasado. Pero esa es <b>una</b> corrida. Con las semillas 1 a 20, el promedio a los 10 minutos es 50,7 %, con valores de 27,5 % a 58,0 %: la semilla 42 resultó una corrida afortunada. Esto es incertidumbre, ahora del lado del comportamiento: para comparar dos estrategias (el capítulo 11 compara la reactiva con la espiral y el bustrofedón) hay que promediar varias corridas, no mirar una.</p></div><div class="lab" id="01-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>La aspiradora reactiva: rebota al chocar y mira qué fracción de la casa limpia en diez minutos</h3></div><p class="hint">Pulsa Iniciar con la semilla 42 y mira cómo se pinta el piso limpio: a los 10 minutos son 58,5 %, el valor de la tabla. Pulsa «Otra semilla» y repite: cambia mucho. «Promedio de 20 semillas» da 50,7 % a los 10 minutos. Cambia el giro al chocar a «Siempre 180°»: la aspiradora ya no rebota al azar, sino que repite lazos, y a los 10 minutos lleva solo 15,1 %. Prueba el giro «Poco»: a los 10 minutos parece igual (58,1 %), pero a los 20 se queda en 60,1 % mientras el del curso llega a 76,4 %. Baja la velocidad de avance a 0,10 m/s: a los 10 minutos solo lleva 29,7 %.</p><style>
+[id="01-lab-2"] .r1l2-par{display:grid;gap:8px}
+[id="01-lab-2"] #r1l2-c{width:100%;max-width:640px;height:auto;aspect-ratio:4/3;border:1px solid var(--line)}
+[id="01-lab-2"] #r1l2-g{width:100%;max-width:640px;height:auto;aspect-ratio:4/1;border:1px solid var(--line)}
+[id="01-lab-2"] .r1l2-cuentas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:640px}
+[id="01-lab-2"] .r1l2-n{background:var(--paper);border-radius:8px;padding:8px 10px;text-align:center}
+[id="01-lab-2"] .r1l2-n b{display:block;font:700 1.7rem/1.1 var(--f-display);color:var(--accent);font-variant-numeric:tabular-nums}
+[id="01-lab-2"] .r1l2-n span{font:600 .76rem var(--f-display);color:var(--muted)}
+</style>
+<div class="opciones">
+  <label>Giro al chocar
+    <select id="r1l2-giro" aria-label="Cómo gira la aspiradora al chocar">
+      <option value="azar">Al azar, de 90° a 270° (el del curso)</option>
+      <option value="fijo">Siempre 180° (media vuelta)</option>
+      <option value="poco">Poco, de 20° a 60°</option>
+    </select>
+  </label>
+  <label>Velocidad de la simulación
+    <select id="r1l2-x" aria-label="Cuántos segundos simulados pasan por cada segundo real">
+      <option value="1">×1 (tiempo real)</option>
+      <option value="10">×10</option>
+      <option value="40" selected>×40</option>
+      <option value="150">×150</option>
+    </select>
+  </label>
+</div>
+<div class="ctls">
+  <label class="ctl">Velocidad de avance <output id="r1l2-v-o">0,30 m/s</output><input id="r1l2-v" type="range" min="0.1" max="0.3" step="0.05" value="0.3" aria-label="Velocidad de avance de la aspiradora en metros por segundo"></label>
+</div>
+<div class="btns">
+  <button type="button" id="r1l2-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r1l2-rei">Reiniciar</button>
+  <button type="button" id="r1l2-sem">Otra semilla</button>
+  <button type="button" id="r1l2-diez">Saltar al minuto 10</button>
+  <button type="button" id="r1l2-veinte">Promedio de 20 semillas (10 min)</button>
+</div>
+<div class="r1l2-par">
+  <canvas id="r1l2-c" width="640" height="480" role="img" aria-label="La casa del curso vista desde arriba. La aspiradora avanza en línea recta y gira al azar al chocar; el piso que ya limpió se pinta de azul claro"></canvas>
+  <div class="r1l2-cuentas">
+    <div class="r1l2-n"><b id="r1l2-t">0:00</b><span>tiempo simulado</span></div>
+    <div class="r1l2-n"><b id="r1l2-p">0,0 %</b><span>del piso limpio</span></div>
+    <div class="r1l2-n"><b id="r1l2-ch">0</b><span>choques</span></div>
+  </div>
+  <canvas id="r1l2-g" width="640" height="160" role="img" aria-label="Gráfica del porcentaje de piso limpio contra el tiempo, de 0 a 20 minutos"></canvas>
+</div>
+<div class="readout texto" id="r1l2-out" aria-live="polite"><span>Cargando…</span></div></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Corre la aspiradora reactiva en Python y compara semillas</h3></div><p>Necesitas la carpeta <code>robotica</code> con <code>casa.py</code> (la práctica anterior) y el entorno activado. El script usa un generador con semilla (mulberry32, el mismo del laboratorio), así que las cifras coinciden con las del navegador.</p><ol class="steps"><li><span>Guarda este script como <code>reactiva.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""reactiva.py: la aspiradora reactiva del capítulo 1 (avanza y rebota al azar) y cuánto piso limpia.</span>
+<span class="ln"></span>
+<span class="ln">Uso:</span>
+<span class="ln">    python reactiva.py                 tabla de cobertura a 1, 5, 10 y 20 minutos (semilla 42)</span>
+<span class="ln">    python reactiva.py --semilla 7     lo mismo con otra semilla</span>
+<span class="ln">    python reactiva.py --png           además guarda reactiva.png con el 10 minutos</span>
+<span class="ln">"""</span>
+<span class="ln">import math</span>
+<span class="ln">import sys</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from casa import CASA, ROBOT, mover, segmentos</span>
+<span class="ln"></span>
+<span class="ln">C = 0.05                      # celda de la medida de cobertura: 5 cm</span>
+<span class="ln">NX, NY = round(CASA["ancho"] / C), round(CASA["alto"] / C)   # 160 x 120</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">class Azar:</span>
+<span class="ln">    """mulberry32: el mismo generador con semilla que usan los laboratorios del curso."""</span>
+<span class="ln"></span>
+<span class="ln">    def __init__(self, semilla):</span>
+<span class="ln">        self.a = semilla &amp; 0xFFFFFFFF</span>
+<span class="ln"></span>
+<span class="ln">    def __call__(self):</span>
+<span class="ln">        self.a = (self.a + 0x6D2B79F5) &amp; 0xFFFFFFFF</span>
+<span class="ln">        t = self.a</span>
+<span class="ln">        t = ((t ^ (t &gt;&gt; 15)) * (t | 1)) &amp; 0xFFFFFFFF</span>
+<span class="ln">        t ^= (t + (((t ^ (t &gt;&gt; 7)) * (t | 61)) &amp; 0xFFFFFFFF)) &amp; 0xFFFFFFFF</span>
+<span class="ln">        return ((t ^ (t &gt;&gt; 14)) &amp; 0xFFFFFFFF) / 4294967296</span>
+<span class="ln"></span>
+<span class="ln">    def normal(self, sigma=1.0):</span>
+<span class="ln">        """Normal de media 0 y desviación sigma (Box-Muller)."""</span>
+<span class="ln">        u1, u2 = max(self(), 1e-12), self()</span>
+<span class="ln">        return sigma * math.sqrt(-2 * math.log(u1)) * math.cos(2 * math.pi * u2)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def piso_libre():</span>
+<span class="ln">    """1 donde hay piso sin mueble (rejilla de 5 cm)."""</span>
+<span class="ln">    x = (np.arange(NX) + 0.5) * C</span>
+<span class="ln">    y = (np.arange(NY) + 0.5) * C</span>
+<span class="ln">    X, Y = np.meshgrid(x, y)</span>
+<span class="ln">    libre = np.ones((NY, NX), dtype=bool)</span>
+<span class="ln">    for a, b, c, d in CASA["muebles"].values():</span>
+<span class="ln">        libre &amp;= ~((X &gt;= a) &amp; (X &lt;= c) &amp; (Y &gt;= b) &amp; (Y &lt;= d))</span>
+<span class="ln">    return libre</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def choca(p, segs):</span>
+<span class="ln">    """True si el centro del robot queda a menos de un radio de alguna pared o mueble."""</span>
+<span class="ln">    x1, y1, x2, y2 = segs.T</span>
+<span class="ln">    ex, ey = x2 - x1, y2 - y1</span>
+<span class="ln">    t = np.clip(((p[0] - x1) * ex + (p[1] - y1) * ey) / (ex * ex + ey * ey), 0, 1)</span>
+<span class="ln">    return bool((np.hypot(p[0] - x1 - t * ex, p[1] - y1 - t * ey) &lt; ROBOT["radio"]).any())</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def rebote(segundos, semilla=42, dt=0.05):</span>
+<span class="ln">    """Avanza a v_max; si el paso siguiente choca, gira en el sitio a w_max un ángulo al azar de 90 a 270 grados."""</span>
+<span class="ln">    segs, rnd, libre = segmentos(), Azar(semilla), piso_libre()</span>
+<span class="ln">    limpio = np.zeros((NY, NX), dtype=bool)</span>
+<span class="ln">    X, Y = np.meshgrid((np.arange(NX) + 0.5) * C, (np.arange(NY) + 0.5) * C)</span>
+<span class="ln">    x0, y0, th0 = CASA["base"]</span>
+<span class="ln">    p, giro = (x0, y0 + 0.05, th0), 0.0</span>
+<span class="ln">    historia = []</span>
+<span class="ln">    for _ in range(round(segundos / dt)):</span>
+<span class="ln">        if giro &gt; 0:</span>
+<span class="ln">            p = mover(p, 0.0, ROBOT["w_max"], dt)</span>
+<span class="ln">            giro -= ROBOT["w_max"] * dt</span>
+<span class="ln">        else:</span>
+<span class="ln">            q = mover(p, ROBOT["v_max"], 0.0, dt)</span>
+<span class="ln">            if choca(q, segs):</span>
+<span class="ln">                giro = math.pi / 2 + rnd() * math.pi</span>
+<span class="ln">            else:</span>
+<span class="ln">                p = q</span>
+<span class="ln">        i0, i1 = int((p[0] - ROBOT["radio"]) / C), int((p[0] + ROBOT["radio"]) / C)</span>
+<span class="ln">        j0, j1 = int((p[1] - ROBOT["radio"]) / C), int((p[1] + ROBOT["radio"]) / C)</span>
+<span class="ln">        i0, j0, i1, j1 = max(i0, 0), max(j0, 0), min(i1, NX - 1), min(j1, NY - 1)</span>
+<span class="ln">        sub = (X[j0:j1 + 1, i0:i1 + 1] - p[0]) ** 2 + (Y[j0:j1 + 1, i0:i1 + 1] - p[1]) ** 2 &lt;= ROBOT["radio"] ** 2</span>
+<span class="ln">        limpio[j0:j1 + 1, i0:i1 + 1] |= sub</span>
+<span class="ln">        historia.append(p)</span>
+<span class="ln">    return 100.0 * (limpio &amp; libre).sum() / libre.sum(), limpio, libre, np.array(historia)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    semilla = int(sys.argv[sys.argv.index("--semilla") + 1]) if "--semilla" in sys.argv else 42</span>
+<span class="ln">    print(f"Piso libre (sin muebles): {piso_libre().sum() * C * C:.2f} m2; semilla {semilla}")</span>
+<span class="ln">    for minutos in (1, 5, 10, 20):</span>
+<span class="ln">        pct = rebote(60 * minutos, semilla)[0]</span>
+<span class="ln">        print(f"{minutos:2d} min: {pct:5.1f} % del piso limpio")</span>
+<span class="ln">    if "--png" in sys.argv:</span>
+<span class="ln">        import matplotlib</span>
+<span class="ln">        matplotlib.use("Agg")</span>
+<span class="ln">        import matplotlib.pyplot as plt</span>
+<span class="ln">        from casa import dibujar</span>
+<span class="ln"></span>
+<span class="ln">        pct, limpio, libre, hist = rebote(600, semilla)</span>
+<span class="ln">        fig, ax = plt.subplots(figsize=(8, 6))</span>
+<span class="ln">        ax.imshow(limpio &amp; libre, origin="lower", extent=(0, 8, 0, 6), cmap="Blues", alpha=0.5)</span>
+<span class="ln">        ax.plot(hist[:, 0], hist[:, 1], lw=0.5, color="#d1495b")</span>
+<span class="ln">        dibujar(ax)</span>
+<span class="ln">        ax.set_title(f"Rebote al azar, 10 minutos: {pct:.1f} % del piso")</span>
+<span class="ln">        fig.savefig("reactiva.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">        print("Listo: reactiva.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 103 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Ejecútalo con la semilla del curso y con otra:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python reactiva.py</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python reactiva.py --semilla 7</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python reactiva.py --png</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Abre <code>reactiva.png</code>. Después cambia en la función <code>rebote</code> el giro (<code>math.pi / 2 + rnd() * math.pi</code>) por <code>math.pi</code> y vuelve a correr.</span></li></ol><p><b>Qué observar:</b> con la semilla 42 imprime <code>12.3</code>, <code>33.2</code>, <code>58.5</code> y <code>76.4 %</code> a 1, 5, 10 y 20 minutos, los mismos números del laboratorio. Con la semilla 7 salen <code>10.0</code>, <code>24.1</code>, <code>27.5</code> y <code>67.1 %</code>: a los 10 minutos esa corrida limpió menos de la mitad que la de la semilla 42. Con el giro fijo de 180° la trayectoria se repite y a los 10 minutos queda en <code>15.1 %</code>. En <code>reactiva.png</code> ves el mismo trazo que en el laboratorio: líneas rectas que rebotan, un rincón que se visita diez veces y otro que no se pisa nunca.</p></div><div class="caso"><b>Un caso real</b><p><b>Una aspiradora que no sabe dónde está.</b> Los primeros Roomba, a partir de 2002, no tenían mapa: seguían una combinación de comportamientos (avanzar, espiral, seguir la pared, rebotar al chocar) con un parachoques y sensores de precipicio, y confiaban en que, con suficiente tiempo, el azar cubriría la casa. No era elegante, pero con una batería y una electrónica baratas funcionaba. Un operador de robots de servicio que quiera pasar de ahí a limpiar «cuarto por cuarto» necesita agregar justo lo que este curso construye: sensores que midan el entorno, una estimación de dónde está, un mapa y un plan de cobertura. Los modelos más recientes de varias marcas hacen exactamente esa evolución, con un lidar o una cámara para mapear.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> El ciclo sentir-pensar-actuar es el esqueleto de cualquier robot comercial: un brazo colaborativo en una línea de ensamblaje, un robot de bodega, un vehículo autónomo, una aspiradora con mapa. La arquitectura híbrida es la dominante: ROS 2 organiza el ciclo como nodos que se hablan por mensajes (capítulo 12) y Nav2, su pila de navegación, es literalmente un planificador global lento y un controlador local rápido. El ejemplo de Braitenberg reaparece en la robótica basada en comportamientos y en enjambres de robots baratos. Y la idea de que «un robot trabaja con creencias» es la base del filtro de Kalman en un teléfono y del filtro de partículas de un robot de bodega.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p>Un robot es un ciclo cerrado entre sentir y actuar, siempre con incertidumbre. Los sensores convierten el mundo en números, el software los convierte en una idea del mundo y en una decisión, y los actuadores la ejecutan y cambian el mundo, que vuelve a los sensores. La cantidad de «pensar» entre medias define tres arquitecturas: la reactiva (rápida y sin memoria), la deliberativa (con modelo y plan, lenta) y la híbrida (las dos, en capas). Los grados de libertad dicen cuántos números describen al robot, y su espacio de configuraciones lo vuelve un punto. Como los sensores miden con ruido, los actuadores no obedecen del todo y el modelo simplifica, el error se acumula: por eso en este curso la posición no es un dato sino una creencia, y por eso un experimento aislado (una semilla) no demuestra nada.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Cuántos grados de libertad tiene un cuerpo rígido en un plano, y cuántos órdenes independientes tiene la aspiradora para moverse?</summary><p>Tiene 3 (x, y y θ), pero solo puede mandarse con 2 números, la velocidad <span class="math">v</span> y el giro <span class="math">\omega</span>: por eso no se desliza de lado.</p></details><details><summary>Aplica la fórmula de Grübler al brazo de tres eslabones y tres articulaciones de giro.</summary><p>Base y tres eslabones dan <span class="math">N = 4</span>, <span class="math">J = 3</span> y <span class="math">\sum f_i = 3</span>: <span class="math">3\,(4 - 1 - 3) + 3 = 3</span> grados de libertad.</p></details><details><summary>¿Qué anillo de alcance tiene un brazo planar de <span class="math">l_1</span> = 0,4 m y <span class="math">l_2</span> = 0,3 m?</summary><p>Los puntos entre <span class="math">|l_1 - l_2|</span> = 0,1 m y <span class="math">l_1 + l_2</span> = 0,7 m de la base. Con <span class="math">q_2 = 0</span> llega a 0,7 m, con <span class="math">q_2 = 180°</span> a 0,1 m.</p></details><details><summary>¿Qué arquitectura usarías para un robot que debe frenar en 10 ms ante un obstáculo y además llegar a la cocina por la mejor ruta? ¿Por qué?</summary><p>La híbrida: una capa reactiva rápida para frenar y una deliberativa lenta para la ruta. Una puramente deliberativa tardaría segundos en reaccionar.</p></details><details><summary>Con la semilla 42 la aspiradora reactiva limpia el 58,5 % en 10 minutos y el promedio de 20 semillas es 50,7 %. ¿Qué concluyes?</summary><p>Que la semilla 42 es una corrida afortunada: para comparar estrategias hay que promediar varias corridas, porque la incertidumbre también está en el comportamiento.</p></details><details><summary>Si la rueda derecha tiene un radio 1 % mayor que la izquierda y la separación es de 0,23 m, ¿hacia dónde y cuánto se desvía el rumbo por cada metro recto?</summary><p>Hacia la izquierda, unos <span class="math">0{,}01/0{,}23 \approx 0{,}043</span> rad (2,5°) por metro: la rueda mayor recorre más y empuja al robot a girar hacia el lado de la rueda menor.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué dicen las tres leyes de la robótica de Asimov y por qué se discute que sirvan de guía para un robot real?<small>Pista: busca «Asimov three laws of robotics Runaround».</small></li><li>¿Qué es el «cuarto chino» y qué tiene que ver con decir que un robot «entiende»?<small>Pista: busca «Chinese room argument Searle».</small></li><li>¿Qué es un lidar de tiempo de vuelo y en qué se diferencia de uno de triangulación?<small>Pista: busca «lidar time of flight vs triangulation».</small></li><li>¿Qué son las normas ISO 10218 e ISO/TS 15066 y a qué robots se aplican?<small>Pista: busca «ISO 10218 robots industriales seguridad».</small></li><li>¿Qué es la paradoja de Moravec y por qué lo fácil para una persona suele ser difícil para un robot?<small>Pista: busca «Moravec's paradox».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="http://robots.stanford.edu/probabilistic-robotics/" target="_blank" rel="noopener">Thrun, Burgard y Fox, <i>Probabilistic Robotics</i> (2005) <small>el libro de referencia sobre incertidumbre en robótica, en inglés</small></a><a class="vid" href="https://hades.mech.northwestern.edu/index.php/Modern_Robotics" target="_blank" rel="noopener">Lynch y Park, <i>Modern Robotics</i> (2017) <small>libro y videos gratuitos, en inglés</small></a><a class="vid" href="https://books.google.com/books?vid=ISBN9780262015356" target="_blank" rel="noopener">Siegwart, Nourbakhsh y Scaramuzza, <i>Introduction to Autonomous Mobile Robots</i> <small>robots móviles, en inglés</small></a><a class="vid" href="https://en.wikipedia.org/wiki/Braitenberg_vehicle" target="_blank" rel="noopener">Braitenberg, <i>Vehicles: Experiments in Synthetic Psychology</i> (1984) <small>el libro de los vehículos, en inglés</small></a><a class="vid" href="https://people.csail.mit.edu/brooks/papers/AIM-864.pdf" target="_blank" rel="noopener">Brooks, «A Robust Layered Control System for a Mobile Robot» (1986) <small>el artículo de la subsunción, en inglés</small></a><a class="vid" href="https://www.sri.com/hoi/shakey-the-robot/" target="_blank" rel="noopener">Shakey the Robot, SRI International <small>la historia de Shakey, en inglés</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function () {
+  const raiz = document.querySelector('[id="01-lab-1"]');
+  function $(id) { return raiz.querySelector('#r1l1-' + id); }
+    function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); const r = s.join(','); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + r; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  const GRAD = 180 / Math.PI, RAD = Math.PI / 180;
+
+  // ---------- Del núcleo común del curso: azar con semilla (mulberry32) y normal (Box-Muller) ----------
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+
+  // ---------- La casa del curso (8 m x 6 m) y la aspiradora ----------
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [
+      [0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+      [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6],
+      [5, 3, 6.5, 3], [7.5, 3, 8, 3]
+    ],
+    muebles: {
+      sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+      cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9]
+    },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 },
+    balizas: [[0.1, 5.9], [4.9, 0.1], [7.9, 5.9], [7.9, 0.1]]
+  };
+  const ROBOT = {
+    radio: 0.17, rRueda: 0.035, eje: 0.23, ticks: 360, vMax: 0.30, wMax: 2.0, hzControl: 20,
+    lidar: { rayos: 360, hz: 5, rMin: 0.12, rMax: 6.0, sigma: 0.02, alto: 0.09 }
+  };
+  ROBOT.mPorTick = 2 * Math.PI * ROBOT.rRueda / ROBOT.ticks;
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) {
+      const [a, b, c, d] = CASA.muebles[k];
+      s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]);
+    }
+    return s;
+  }
+
+  // ---------- Tracción diferencial (modelo del uniciclo) ----------
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function ruedasAvw(vI, vD) { return { v: (vD + vI) / 2, w: (vD - vI) / ROBOT.eje }; }
+  function vwAruedas(v, w) { return { vI: v - w * ROBOT.eje / 2, vD: v + w * ROBOT.eje / 2 }; }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+
+  // ---------- Colores del sitio (claro y oscuro) y redibujo al cambiar de tema ----------
+  function colores(raiz) {
+    const s = getComputedStyle(raiz), g = function (n, d) { return s.getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1a1a1a'), muted: g('--muted', '#666'), line: g('--line', '#ccc'), card: g('--card', '#fff'),
+      paper: g('--paper', '#f6f4ee'), accent: g('--accent', '#2a6fdb'), soft: g('--accent-soft', '#dbe8fb'),
+      good: g('--good', '#1a8a5a'), warm: g('--warm', '#d9822b'), mono: g('--f-mono', 'monospace'), display: g('--f-display', 'sans-serif') };
+  }
+  function alCambiarTema(cb) {
+    try { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', cb); } catch (e) {}
+    try { new MutationObserver(cb).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] }); } catch (e) {}
+  }
+
+  // ---------- Vehículos de Braitenberg: dos sensores de luz, dos ruedas, cuatro cableados ----------
+  const BRAIT = {
+    miedo:      { cruz: false, inh: false, nombre: '2a · Miedo' },
+    agresion:   { cruz: true,  inh: false, nombre: '2b · Agresión' },
+    amor:       { cruz: false, inh: true,  nombre: '3a · Amor' },
+    explorador: { cruz: true,  inh: true,  nombre: '3b · Explorador' }
+  };
+  // Intensidad de luz que ve un sensor: lóbulo del coseno hacia donde apunta y caída con el cuadrado de la distancia.
+  function luzEn(sx, sy, eje, luces) {
+    let I = 0;
+    for (const L of luces) {
+      const dx = L.x - sx, dy = L.y - sy, d = Math.hypot(dx, dy);
+      const c = Math.cos(angulo(Math.atan2(dy, dx) - eje));
+      if (c > 0) I += c / (1 + (d / 0.8) * (d / 0.8));
+    }
+    return Math.min(1, I);
+  }
+  // Un paso de 0,05 s. prm: {modo, ganancia, abre (rad), W, H}. Devuelve las lecturas para mostrarlas.
+  function pasoBrait(p, luces, prm) {
+    const m = BRAIT[prm.modo], r = ROBOT.radio;
+    const eI = p.th + prm.abre, eD = p.th - prm.abre;                        // ejes de los sensores izquierdo y derecho
+    const sI = luzEn(p.x + r * Math.cos(eI), p.y + r * Math.sin(eI), eI, luces);
+    const sD = luzEn(p.x + r * Math.cos(eD), p.y + r * Math.sin(eD), eD, luces);
+    const f = function (I) { return m.inh ? Math.max(0, 1 - prm.ganancia * I) : Math.min(1, 0.1 + prm.ganancia * I); };
+    const aI = m.cruz ? sD : sI, aD = m.cruz ? sI : sD;                        // qué sensor alimenta cada rueda
+    const vI = ROBOT.vMax * f(aI), vD = ROBOT.vMax * f(aD);
+    const vw = ruedasAvw(vI, vD);
+    let q = mover(p, vw.v, vw.w, 0.05);
+    // las paredes del cuarto: el vehículo no las ve, solo rebota (refleja su rumbo)
+    if (q.x < r) { q.x = r; q.th = angulo(Math.PI - q.th); } else if (q.x > prm.W - r) { q.x = prm.W - r; q.th = angulo(Math.PI - q.th); }
+    if (q.y < r) { q.y = r; q.th = angulo(-q.th); } else if (q.y > prm.H - r) { q.y = prm.H - r; q.th = angulo(-q.th); }
+    return { p: q, sI: sI, sD: sD, vI: vI, vD: vD, v: vw.v, w: vw.w };
+  }
+
+
+  const W = 6.4, H = 4.8, E = 100;                       // el cuarto: 6,4 x 4,8 m a 100 px por metro
+  const cv = $('c'), cx = cv.getContext('2d');
+  let semilla = 42, p, luces, rastro, corriendo = false, ult = null, dmin = Infinity, pasos = 0, quieto = 0;
+
+  function reiniciar() {
+    const r = azar(semilla);
+    luces = [{ x: 4.8, y: 2.4 }];
+    p = { x: 0.5 + r() * 2.0, y: 0.6 + r() * (H - 1.2), th: 0 };
+    p.th = angulo(Math.atan2(luces[0].y - p.y, luces[0].x - p.x) + (r() - 0.5) * 200 * RAD);   // mira hacia la luz, con hasta 100° de desvío
+    if ($('dos').checked) luces.push({ x: 1.2, y: 4.0 });
+    rastro = []; dmin = Infinity; pasos = 0; quieto = 0; ult = null;
+    dibujar();
+  }
+  function prm() {
+    return { modo: $('modo').value, ganancia: +$('g').value, abre: +$('a').value * RAD, W: W, H: H };
+  }
+  function avanzar(n) {
+    const q = prm();
+    for (let k = 0; k < n; k++) {
+      ult = pasoBrait(p, luces, q); p = ult.p; pasos++;
+      for (const L of luces) dmin = Math.min(dmin, Math.hypot(L.x - p.x, L.y - p.y));
+      if (pasos % 3 === 0) { rastro.push([p.x, p.y]); if (rastro.length > 1500) rastro.shift(); }
+    }
+    quieto = ult && ult.v < 0.005 ? quieto + n : 0;
+  }
+  function X(x) { return x * E; }
+  function Y(y) { return (H - y) * E; }
+  function dibujar() {
+    const c = colores(raiz);
+    cx.fillStyle = c.paper; cx.fillRect(0, 0, W * E, H * E);
+    cx.strokeStyle = c.ink; cx.lineWidth = 4; cx.strokeRect(2, 2, W * E - 4, H * E - 4);
+    if ($('rastro').checked && rastro.length > 1) {
+      cx.strokeStyle = c.accent; cx.globalAlpha = 0.45; cx.lineWidth = 2; cx.beginPath();
+      rastro.forEach(function (q, i) { if (i) cx.lineTo(X(q[0]), Y(q[1])); else cx.moveTo(X(q[0]), Y(q[1])); });
+      cx.stroke(); cx.globalAlpha = 1;
+    }
+    // las luces
+    for (const L of luces) {
+      const g = cx.createRadialGradient(X(L.x), Y(L.y), 2, X(L.x), Y(L.y), 70);
+      g.addColorStop(0, c.warm); g.addColorStop(1, 'rgba(255,255,255,0)');
+      cx.globalAlpha = 0.35; cx.fillStyle = g; cx.beginPath(); cx.arc(X(L.x), Y(L.y), 70, 0, 6.2832); cx.fill(); cx.globalAlpha = 1;
+      cx.fillStyle = c.warm; cx.beginPath(); cx.arc(X(L.x), Y(L.y), 9, 0, 6.2832); cx.fill();
+      cx.strokeStyle = c.ink; cx.lineWidth = 1.5; cx.stroke();
+    }
+    // el vehículo y sus sensores
+    const q = prm(), r = ROBOT.radio;
+    cx.fillStyle = c.accent; cx.beginPath(); cx.arc(X(p.x), Y(p.y), r * E, 0, 6.2832); cx.fill();
+    cx.strokeStyle = c.card; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(X(p.x), Y(p.y));
+    cx.lineTo(X(p.x) + r * E * Math.cos(p.th), Y(p.y) - r * E * Math.sin(p.th)); cx.stroke();
+    for (const s of [+1, -1]) {
+      const e = p.th + s * q.abre, sx = p.x + r * Math.cos(e), sy = p.y + r * Math.sin(e);
+      cx.fillStyle = c.card; cx.strokeStyle = c.ink; cx.lineWidth = 1.5;
+      cx.beginPath(); cx.arc(X(sx), Y(sy), 4.5, 0, 6.2832); cx.fill(); cx.stroke();
+    }
+    // el cableado, en una esquina
+    const m = BRAIT[q.modo], bx = 8, by = 8, bw = 170, bh = 104;
+    cx.fillStyle = c.card; cx.globalAlpha = 0.92; cx.fillRect(bx, by, bw, bh); cx.globalAlpha = 1;
+    cx.strokeStyle = c.line; cx.lineWidth = 1; cx.strokeRect(bx, by, bw, bh);
+    const sxI = bx + 40, sxD = bx + 130, sy = by + 26, ry = by + 76;
+    cx.strokeStyle = c.ink; cx.lineWidth = 2;
+    cx.beginPath(); cx.moveTo(sxI, sy); cx.lineTo(m.cruz ? sxD : sxI, ry); cx.stroke();
+    cx.beginPath(); cx.moveTo(sxD, sy); cx.lineTo(m.cruz ? sxI : sxD, ry); cx.stroke();
+    for (const x of [sxI, sxD]) {
+      cx.fillStyle = c.card; cx.beginPath(); cx.arc(x, sy, 8, 0, 6.2832); cx.fill(); cx.stroke();
+      cx.fillStyle = c.accent; cx.fillRect(x - 11, ry, 22, 14);
+    }
+    cx.fillStyle = c.ink; cx.font = '600 11px ' + c.display; cx.textAlign = 'center';
+    cx.fillText('izq', sxI, sy - 13); cx.fillText('der', sxD, sy - 13);
+    cx.fillText(m.inh ? '−  inhibe' : '+  excita', bx + bw / 2, by + bh - 6);
+    cx.textAlign = 'start';
+    informar();
+  }
+  const DESC = {
+    miedo: 'cada sensor acelera la rueda de su lado: con la luz a un lado, esa rueda corre más y el vehículo gira hacia el otro. Se aleja y, lejos, casi se detiene.',
+    agresion: 'cada sensor acelera la rueda contraria: con la luz a un lado, la rueda opuesta corre más y el vehículo gira hacia ella. La persigue y acelera al acercarse.',
+    amor: 'cada sensor frena la rueda de su lado: la rueda del lado de la luz va más lenta y el vehículo gira hacia ella, la mira y se detiene a unos 0,6 m.',
+    explorador: 'cada sensor frena la rueda contraria: el vehículo se desvía de la luz y se frena si queda frente a ella; lejos corre de pared en pared.'
+  };
+  function informar() {
+    const q = prm(), m = BRAIT[q.modo];
+    let t = '<b>' + m.nombre + ':</b> ' + DESC[q.modo] + ' ';
+    if (ult) {
+      const dl = Math.min.apply(null, luces.map(function (L) { return Math.hypot(L.x - p.x, L.y - p.y); }));
+      t += 'Sensor izq. ' + nf(ult.sI, 2) + ', der. ' + nf(ult.sD, 2) + ' → ruedas ' + nf(ult.vI, 2) + ' y ' + nf(ult.vD, 2) + ' m/s (v = ' + nf(ult.v, 2) + ' m/s, ω = ' + nf(ult.w, 2) + ' rad/s). ';
+      t += 'Distancia a la luz más cercana: ' + nf(dl, 2) + ' m; la mínima hasta ahora, ' + nf(dmin, 2) + ' m. ';
+      if (quieto > 40) t += 'Está detenido: llegó adonde la luz apaga las dos ruedas.';
+    } else t += 'Pulsa Iniciar. Ningún sensor sabe dónde está la luz: solo siente cuánta le llega.';
+    $('out').innerHTML = '<span>' + t + '</span>';
+  }
+  let ultT = 0;
+  function bucle(t) {
+    if (!corriendo) return;
+    avanzar(+$('x').value); dibujar();
+    requestAnimationFrame(bucle);
+  }
+  function jugar(si) {
+    corriendo = si; $('play').textContent = si ? 'Pausa' : (pasos ? 'Seguir' : 'Iniciar'); $('play').setAttribute('aria-pressed', si ? 'true' : 'false');
+    if (si) requestAnimationFrame(bucle);
+  }
+  $('play').addEventListener('click', function () { jugar(!corriendo); });
+  $('rei').addEventListener('click', function () { jugar(false); $('play').textContent = 'Iniciar'; reiniciar(); });
+  $('sem').addEventListener('click', function () { semilla = (semilla * 7 + 13) % 997; jugar(false); $('play').textContent = 'Iniciar'; reiniciar(); });
+  $('modo').addEventListener('change', function () { rastro = []; dmin = Infinity; dibujar(); });
+  $('dos').addEventListener('change', function () {
+    if ($('dos').checked) { if (luces.length < 2) luces.push({ x: 1.2, y: 4.0 }); } else luces.length = 1;
+    dmin = Infinity; dibujar();
+  });
+  $('rastro').addEventListener('change', dibujar);
+  $('g').addEventListener('input', function () { $('g-o').textContent = nf(+$('g').value, 1); dibujar(); });
+  $('a').addEventListener('input', function () { $('a-o').textContent = $('a').value + '°'; dibujar(); });
+  $('x').addEventListener('input', function () { $('x-o').textContent = '×' + $('x').value; });
+  // arrastrar la luz
+  let asa = null;
+  function pos(ev) { const r = cv.getBoundingClientRect(); return { x: (ev.clientX - r.left) / r.width * W, y: H - (ev.clientY - r.top) / r.height * H }; }
+  cv.addEventListener('pointerdown', function (ev) {
+    const q = pos(ev); let mejor = null, md = 0.35;
+    for (const L of luces) { const d = Math.hypot(L.x - q.x, L.y - q.y); if (d < md) { md = d; mejor = L; } }
+    if (!mejor) return; asa = mejor; cv.style.cursor = 'grabbing'; try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
+  });
+  cv.addEventListener('pointermove', function (ev) {
+    if (!asa) return; const q = pos(ev);
+    asa.x = Math.max(0.1, Math.min(W - 0.1, q.x)); asa.y = Math.max(0.1, Math.min(H - 0.1, q.y)); dmin = Infinity; dibujar();
+  });
+  const suelta = function () { asa = null; cv.style.cursor = 'grab'; };
+  cv.addEventListener('pointerup', suelta); cv.addEventListener('pointercancel', suelta);
+  alCambiarTema(dibujar);
+  reiniciar();
+})();
+</script>
+<script>
+(function () {
+  const raiz = document.querySelector('[id="01-lab-2"]');
+  function $(id) { return raiz.querySelector('#r1l2-' + id); }
+    function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); const r = s.join(','); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + r; }
+  function esc(t) { return String(t).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  const GRAD = 180 / Math.PI, RAD = Math.PI / 180;
+
+  // ---------- Del núcleo común del curso: azar con semilla (mulberry32) y normal (Box-Muller) ----------
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+
+  // ---------- La casa del curso (8 m x 6 m) y la aspiradora ----------
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [
+      [0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+      [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6],
+      [5, 3, 6.5, 3], [7.5, 3, 8, 3]
+    ],
+    muebles: {
+      sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+      cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9]
+    },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 },
+    balizas: [[0.1, 5.9], [4.9, 0.1], [7.9, 5.9], [7.9, 0.1]]
+  };
+  const ROBOT = {
+    radio: 0.17, rRueda: 0.035, eje: 0.23, ticks: 360, vMax: 0.30, wMax: 2.0, hzControl: 20,
+    lidar: { rayos: 360, hz: 5, rMin: 0.12, rMax: 6.0, sigma: 0.02, alto: 0.09 }
+  };
+  ROBOT.mPorTick = 2 * Math.PI * ROBOT.rRueda / ROBOT.ticks;
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) {
+      const [a, b, c, d] = CASA.muebles[k];
+      s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]);
+    }
+    return s;
+  }
+
+  // ---------- Tracción diferencial (modelo del uniciclo) ----------
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function ruedasAvw(vI, vD) { return { v: (vD + vI) / 2, w: (vD - vI) / ROBOT.eje }; }
+  function vwAruedas(v, w) { return { vI: v - w * ROBOT.eje / 2, vD: v + w * ROBOT.eje / 2 }; }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+
+  // ---------- Dibujo (80 px por metro: la casa ocupa 640 x 480 px). Los colores salen del sitio ----------
+  function aPix(x, y, escala) { const e = escala || 80; return [x * e, (CASA.alto - y) * e]; }
+  function dibujarCasa(ctx, escala, c) {
+    const e = escala || 80;
+    ctx.fillStyle = c.paper; ctx.fillRect(0, 0, CASA.ancho * e, CASA.alto * e);
+    ctx.fillStyle = c.line;
+    for (const k in CASA.muebles) {
+      const [a, b, cc, d] = CASA.muebles[k];
+      const [px, py] = aPix(a, d, e);
+      ctx.fillRect(px, py, (cc - a) * e, (d - b) * e);
+    }
+    ctx.strokeStyle = c.ink; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of CASA.paredes) {
+      const [a, b] = aPix(x1, y1, e), [cc, d] = aPix(x2, y2, e);
+      ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(cc, d); ctx.stroke();
+    }
+  }
+  function dibujarRobot(ctx, p, escala, color, c) {
+    const e = escala || 80, [px, py] = aPix(p.x, p.y, e), r = ROBOT.radio * e;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(px, py, r, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.card; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py);
+    ctx.lineTo(px + r * Math.cos(p.th), py - r * Math.sin(p.th)); ctx.stroke();
+  }
+
+  // ---------- Colores del sitio (claro y oscuro) y redibujo al cambiar de tema ----------
+  function colores(raiz) {
+    const s = getComputedStyle(raiz), g = function (n, d) { return s.getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1a1a1a'), muted: g('--muted', '#666'), line: g('--line', '#ccc'), card: g('--card', '#fff'),
+      paper: g('--paper', '#f6f4ee'), accent: g('--accent', '#2a6fdb'), soft: g('--accent-soft', '#dbe8fb'),
+      good: g('--good', '#1a8a5a'), warm: g('--warm', '#d9822b'), mono: g('--f-mono', 'monospace'), display: g('--f-display', 'sans-serif') };
+  }
+  function alCambiarTema(cb) {
+    try { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', cb); } catch (e) {}
+    try { new MutationObserver(cb).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] }); } catch (e) {}
+  }
+
+  // ---------- La aspiradora reactiva (caps. 1 y 11): rebote al azar ----------
+  // Avanza a vMax; si el paso siguiente choca (centro a menos de un radio de un segmento), gira en el sitio a wMax
+  // un ángulo al azar entre 90 y 270 grados. Cobertura medida en una rejilla de 5 cm del piso libre (40,44 m2).
+  function choca(p, segs) {
+    for (const s of segs) {
+      const x1 = s[0], y1 = s[1], x2 = s[2], y2 = s[3], ex = x2 - x1, ey = y2 - y1, l2 = ex * ex + ey * ey;
+      let t = ((p.x - x1) * ex + (p.y - y1) * ey) / l2; t = Math.max(0, Math.min(1, t));
+      if (Math.hypot(p.x - x1 - t * ex, p.y - y1 - t * ey) < ROBOT.radio) return true;
+    }
+    return false;
+  }
+  const CP = 0.05, NXP = 160, NYP = 120;
+  function piso() {
+    const libre = new Uint8Array(NXP * NYP);
+    for (let j = 0; j < NYP; j++) for (let i = 0; i < NXP; i++) {
+      const x = (i + 0.5) * CP, y = (j + 0.5) * CP; let m = false;
+      for (const k in CASA.muebles) { const [a, b, c, d] = CASA.muebles[k]; if (x >= a && x <= c && y >= b && y <= d) m = true; }
+      libre[j * NXP + i] = m ? 0 : 1;
+    }
+    return libre;
+  }
+  // Un robot que rebota: estado {p, giro, rnd, limpio}; avanzar(e, n) hace n pasos de 0,05 s.
+  function nuevoRebote(semilla, vMax, giroMin, giroMax) {
+    return { segs: segmentos(), rnd: azar(semilla), libre: piso(), limpio: new Uint8Array(NXP * NYP),
+      p: { x: CASA.base.x, y: CASA.base.y + 0.05, th: CASA.base.th }, giro: 0, t: 0, vMax: vMax === undefined ? ROBOT.vMax : vMax,
+      giroMin: giroMin === undefined ? Math.PI / 2 : giroMin, giroMax: giroMax === undefined ? 3 * Math.PI / 2 : giroMax, choques: 0 };
+  }
+  function avanzarRebote(e, n) {
+    const dt = 0.05;
+    for (let k = 0; k < n; k++) {
+      if (e.giro > 0) { e.p = mover(e.p, 0, ROBOT.wMax, dt); e.giro -= ROBOT.wMax * dt; }
+      else {
+        const q = mover(e.p, e.vMax, 0, dt);
+        if (choca(q, e.segs)) { e.giro = e.giroMin + e.rnd() * (e.giroMax - e.giroMin); e.choques++; }
+        else e.p = q;
+      }
+      e.t += dt;
+      const i0 = Math.floor((e.p.x - ROBOT.radio) / CP), i1 = Math.floor((e.p.x + ROBOT.radio) / CP);
+      const j0 = Math.floor((e.p.y - ROBOT.radio) / CP), j1 = Math.floor((e.p.y + ROBOT.radio) / CP);
+      for (let j = Math.max(0, j0); j <= Math.min(NYP - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(NXP - 1, i1); i++)
+        if (Math.hypot((i + 0.5) * CP - e.p.x, (j + 0.5) * CP - e.p.y) <= ROBOT.radio) e.limpio[j * NXP + i] = 1;
+    }
+  }
+  function coberturaRebote(e) {
+    let tot = 0, ok = 0;
+    for (let i = 0; i < NXP * NYP; i++) if (e.libre[i]) { tot++; if (e.limpio[i]) ok++; }
+    return 100 * ok / tot;
+  }
+
+
+  const E = 80, cv = $('c'), cx = cv.getContext('2d'), gv = $('g'), gx = gv.getContext('2d');
+  const sobre = document.createElement('canvas'); sobre.width = NXP; sobre.height = NYP;
+  const sx = sobre.getContext('2d');
+  let semilla = 42, e, serie, corriendo = false, ultT = 0, acum = 0, aviso = '', promedio = null;
+
+  function rango() {
+    const m = $('giro').value;
+    return m === 'fijo' ? [Math.PI, Math.PI] : m === 'poco' ? [20 * RAD, 60 * RAD] : [Math.PI / 2, 3 * Math.PI / 2];
+  }
+  function reiniciar() {
+    const r = rango();
+    e = nuevoRebote(semilla, +$('v').value, r[0], r[1]); serie = [[0, 0]]; aviso = '';
+    dibujar();
+  }
+  function avanzar(seg) {
+    // avanza seg segundos simulados, anotando la cobertura cada 10 s
+    let n = Math.round(seg / 0.05);
+    while (n > 0) {
+      const aSig = 200 - (Math.round(e.t / 0.05) % 200), k = Math.min(n, aSig);
+      avanzarRebote(e, k); n -= k;
+      if (Math.round(e.t / 0.05) % 200 === 0) serie.push([e.t, coberturaRebote(e)]);
+    }
+  }
+  function mmss(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ':' + (s < 10 ? '0' : '') + s; }
+  function dibujar() {
+    const c = colores(raiz);
+    dibujarCasa(cx, E, c);
+    // el piso ya limpio, celda por celda (5 cm = 4 px)
+    const im = sx.createImageData(NXP, NYP);
+    const col = c.accent.charAt(0) === '#' && c.accent.length === 7 ? [parseInt(c.accent.substr(1, 2), 16), parseInt(c.accent.substr(3, 2), 16), parseInt(c.accent.substr(5, 2), 16)] : [42, 111, 219];
+    for (let j = 0; j < NYP; j++) for (let i = 0; i < NXP; i++) {
+      if (!e.limpio[j * NXP + i] || !e.libre[j * NXP + i]) continue;
+      const k = 4 * ((NYP - 1 - j) * NXP + i);
+      im.data[k] = col[0]; im.data[k + 1] = col[1]; im.data[k + 2] = col[2]; im.data[k + 3] = 90;
+    }
+    sx.putImageData(im, 0, 0);
+    cx.imageSmoothingEnabled = false; cx.drawImage(sobre, 0, 0, NXP * 4, NYP * 4);
+    // paredes encima, para que el borde quede limpio
+    cx.strokeStyle = c.ink; cx.lineWidth = 4; cx.lineCap = 'round';
+    for (const [x1, y1, x2, y2] of CASA.paredes) {
+      const a = aPix(x1, y1, E), b = aPix(x2, y2, E);
+      cx.beginPath(); cx.moveTo(a[0], a[1]); cx.lineTo(b[0], b[1]); cx.stroke();
+    }
+    // la base de carga y la aspiradora
+    const bp = aPix(CASA.base.x, CASA.base.y, E);
+    cx.strokeStyle = c.good; cx.lineWidth = 2; cx.strokeRect(bp[0] - 10, bp[1] - 10, 20, 20);
+    dibujarRobot(cx, e.p, E, c.warm, c);
+    // la gráfica
+    const w = gv.width, h = gv.height, m = { l: 36, r: 10, t: 10, b: 22 };
+    gx.fillStyle = c.paper; gx.fillRect(0, 0, w, h);
+    gx.strokeStyle = c.line; gx.lineWidth = 1; gx.fillStyle = c.muted; gx.font = '11px ' + c.mono;
+    for (const pct of [0, 25, 50, 75, 100]) {
+      const y = h - m.b - (h - m.t - m.b) * pct / 100;
+      gx.beginPath(); gx.moveTo(m.l, y); gx.lineTo(w - m.r, y); gx.stroke(); gx.fillText(pct + '', 6, y + 4);
+    }
+    for (const mi of [0, 5, 10, 15, 20]) { const x = m.l + (w - m.l - m.r) * mi / 20; gx.fillText(mi + ' min', Math.min(x - 10, w - 42), h - 6); }
+    gx.strokeStyle = c.accent; gx.lineWidth = 2; gx.beginPath();
+    serie.forEach(function (q, i) {
+      const x = m.l + (w - m.l - m.r) * Math.min(q[0] / 1200, 1), y = h - m.b - (h - m.t - m.b) * q[1] / 100;
+      if (i) gx.lineTo(x, y); else gx.moveTo(x, y);
+    });
+    gx.stroke();
+    if (semilla === 42 && $('giro').value === 'azar' && +$('v').value === 0.3) {
+      gx.fillStyle = c.warm;
+      [[60, 12.3], [300, 33.2], [600, 58.5], [1200, 76.4]].forEach(function (q) {
+        const x = m.l + (w - m.l - m.r) * q[0] / 1200, y = h - m.b - (h - m.t - m.b) * q[1] / 100;
+        gx.beginPath(); gx.arc(x, y, 3.5, 0, 6.2832); gx.fill();
+      });
+    }
+    informar();
+  }
+  function informar() {
+    const pct = coberturaRebote(e);
+    $('t').textContent = mmss(e.t); $('p').textContent = nf(pct, 1) + ' %'; $('ch').textContent = e.choques;
+    let t = '';
+    if (promedio) t += '<b>Promedio de 20 semillas a los 10 minutos: ' + nf(promedio.media, 1) + ' %</b>, con corridas de ' + nf(promedio.min, 1) + ' % a ' + nf(promedio.max, 1) + ' %. ';
+    if (e.t === 0) t += 'La aspiradora sale de la base mirando al norte. No tiene mapa ni memoria: avanza y, si va a chocar, gira. Pulsa Iniciar.';
+    else {
+      t += 'Semilla ' + semilla + ': a los ' + mmss(e.t) + ', ' + nf(pct, 1) + ' % del piso libre (40,44 m²) y ' + e.choques + ' choques. ';
+      if (semilla === 42 && $('giro').value === 'azar' && +$('v').value === 0.3 && Math.abs(e.t - 600) < 0.01)
+        t += 'Es la corrida de referencia del curso: 58,5 % a los 10 minutos (el promedio de las semillas 1 a 20 es 50,7 %: no es la cifra típica). ';
+      if (e.t >= 600 && !promedio) t += 'Prueba otras semillas: la misma aspiradora, con otra suerte, limpia mucho menos o mucho más.';
+    }
+    if (aviso) t += aviso;
+    $('out').innerHTML = '<span>' + t + '</span>';
+  }
+  function bucle(t) {
+    if (!corriendo) return;
+    if (!ultT) ultT = t;
+    acum += Math.min(0.1, (t - ultT) / 1000) * +$('x').value; ultT = t;
+    const n = Math.floor(acum / 0.05);
+    if (n > 0) { acum -= n * 0.05; avanzar(n * 0.05); }
+    if (e.t >= 1200) { jugar(false); }
+    dibujar();
+    if (corriendo) requestAnimationFrame(bucle);
+  }
+  function jugar(si) {
+    corriendo = si; ultT = 0; acum = 0;
+    $('play').textContent = si ? 'Pausa' : (e.t > 0 ? 'Seguir' : 'Iniciar'); $('play').setAttribute('aria-pressed', si ? 'true' : 'false');
+    if (si) requestAnimationFrame(bucle);
+  }
+  $('play').addEventListener('click', function () { if (!corriendo && e.t >= 1200) reiniciar(); jugar(!corriendo); });
+  $('rei').addEventListener('click', function () { jugar(false); promedio = null; reiniciar(); $('play').textContent = 'Iniciar'; });
+  $('sem').addEventListener('click', function () { semilla = (semilla * 7 + 13) % 997; jugar(false); promedio = null; reiniciar(); $('play').textContent = 'Iniciar'; });
+  $('diez').addEventListener('click', function () { jugar(false); if (e.t > 600) reiniciar(); avanzar(600 - e.t); $('play').textContent = 'Seguir'; dibujar(); });
+  $('veinte').addEventListener('click', function () {
+    jugar(false);
+    const r = rango(), res = [];
+    for (let s = 1; s <= 20; s++) { const q = nuevoRebote(s, +$('v').value, r[0], r[1]); avanzarRebote(q, 12000); res.push(coberturaRebote(q)); }
+    promedio = { media: res.reduce(function (a, b) { return a + b; }, 0) / 20, min: Math.min.apply(null, res), max: Math.max.apply(null, res) };
+    dibujar();
+  });
+  $('giro').addEventListener('change', function () { jugar(false); promedio = null; reiniciar(); $('play').textContent = 'Iniciar'; });
+  $('v').addEventListener('input', function () { $('v-o').textContent = nf(+$('v').value, 2) + ' m/s'; jugar(false); promedio = null; reiniciar(); $('play').textContent = 'Iniciar'; });
+  $('x').addEventListener('change', function () { acum = 0; });
+  alCambiarTema(dibujar);
+  reiniciar();
+})();
+</script>
+</body>
+</html>

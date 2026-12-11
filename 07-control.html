@@ -1,0 +1,1007 @@
+<!doctype html>
+<html lang="es">
+<head>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+})(window,document,'script','dataLayer','GTM-KX76XF8R');</script>
+<!-- End Google Tag Manager -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Control · Robótica · Robótica</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;1,8..60,400;1,8..60,600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous" referrerpolicy="no-referrer">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.11/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3Dy4lfFg" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<!-- Google Tag Manager (noscript) -->
+<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-KX76XF8R"
+height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+<!-- End Google Tag Manager (noscript) -->
+<div class="wrap" data-page="control">
+<header class="topbar"><a class="brand" href="index.html"><b>Robótica</b></a><span class="eyebrow">Curso visual e interactivo · Computación</span><a class="al-sitio" href="https://aaramirez.github.io/">← Todos los cursos</a></header>
+<div class="layout">
+<nav class="toc" id="toc" aria-label="Ruta de aprendizaje"></nav>
+<main>
+<header class="page-head"><span class="num">CAPÍTULO 07 DE 12</span><h1>Control: del lazo abierto al PID</h1><p class="lede">Hasta aquí la aspiradora sabe describir dónde está su cuerpo, cómo se mueven sus ruedas y qué mide su lidar. Este capítulo le agrega lo que le faltaba para obedecer: un controlador. Parte de la diferencia entre mandar una orden y comprobar que se cumplió, construye el controlador PID término por término con la aspiradora siguiendo una pared a 0,30 m, mide la respuesta con tres números (sobrepaso, tiempo de establecimiento y error final), sintoniza con el método de Ziegler-Nichols y a mano, muestra por qué una integral puede acumular de más (*windup*), resume la estabilidad en una línea con los polos del lazo y termina con dos formas de seguir una trayectoria: la persecución pura (*pure pursuit*) y el controlador de Stanley.</p></header>
+<p class="aviso-curado" role="note">El material de Computación está en proceso de curado: puede tener errores.</p>
+<section><div class="prose"><p>El hilo del curso: la aspiradora ya tiene cuerpo, ruedas y un lidar. Ahora recibe un <b>controlador</b> que convierte «quiero estar a 0,30 m de la pared» y «quiero llegar a la cocina» en órdenes de velocidad angular, veinte veces por segundo. Lo que mide ese controlador es lo que vimos en el <a href="06-sensores-y-actuadores.html">capítulo 6</a>, y lo que hace con sus órdenes depende de las ruedas del <a href="03-cinematica-directa.html">capítulo 3</a>.</p></div></section>
+<section><h2>Lazo abierto y lazo cerrado</h2><div class="analogia"><b>Imagínalo así</b><p>Llenas una tina con la llave. Si cuentas «la llave da un litro por minuto, así que con diez minutos tengo diez litros» y te vas, estás en <b>lazo abierto</b>: confías en tu modelo y no miras. Si te quedas mirando el nivel y cierras la llave cuando llega a la marca, estás en <b>lazo cerrado</b>: mides, comparas con lo que querías y corriges. El segundo método sobrevive a una llave que gotea, a un desagüe mal tapado y a una cuenta mal hecha. El primero no.</p></div><div class="prose"><p>Un <b>lazo abierto</b> (<i>open loop</i>) calcula las órdenes una vez, a partir de un modelo, y las ejecuta sin mirar el resultado. Un <b>lazo cerrado</b> (<i>closed loop</i>, o de <b>realimentación</b>, <i>feedback</i>) mide la salida, la compara con la <b>referencia</b> (lo deseado) y usa la diferencia, el <b>error</b>, para decidir la orden siguiente.</p><p>Para la aspiradora, «avanza a 0,2 m/s con ω = 0» en lazo abierto la deja recta solo si las dos ruedas giran exactamente igual. Con una rueda un poco más floja se curva hacia un lado, y con unos metros de avance ya está contra la pared. En lazo cerrado, el lidar mide la distancia a la pared, un restador la compara con 0,30 m y el controlador corrige ω según el error. La odometría del <a href="03-cinematica-directa.html">capítulo 3</a> acumulaba error porque era un lazo abierto sobre la pose; aquí el lazo se cierra con una medición externa.</p></div><figure class="fig fig-flujo" id="07-diagrama-1"><div class="lienzo"><svg viewBox="0 0 860 380" style="min-width:760px" role="img" aria-label="Lazo abierto y lazo cerrado. Arriba, en lazo abierto, una orden de velocidad angular fija entra al robot y la pose sale sin que nada la compare con lo deseado: si una rueda patina, el error queda. Abajo, en lazo cerrado, el lidar mide la distancia a la pared, un restador la compara con la deseada de 0,30 metros y el controlador PID corrige la orden de velocidad angular según el error." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama1-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f07diagrama1-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama1-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f07diagrama1-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f07diagrama1-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LAZO ABIERTO: SE MANDA Y SE ESPERA. LAZO CERRADO: SE MIDE, SE COMPARA Y SE CORRIGE</text>
+<text x="20" y="58" class="t t-s t-b" text-anchor="start">Lazo abierto</text>
+<rect x="30" y="70" width="170" height="56" rx="8" class="caja"/>
+<text x="115" y="95" class="t t-s t-b" text-anchor="middle">Orden</text>
+<text x="115" y="111" class="t t-xs t-m" text-anchor="middle">ω = 0 y v = 0,2 m/s</text>
+<rect x="270" y="70" width="170" height="56" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="355" y="95" class="t t-s t-b" text-anchor="middle">Robot</text>
+<text x="355" y="111" class="t t-xs t-m" text-anchor="middle">ruedas, motores, piso</text>
+<rect x="510" y="70" width="200" height="56" rx="8" class="caja"/>
+<text x="610" y="95" class="t t-s t-b" text-anchor="middle">Pose real</text>
+<text x="610" y="111" class="t t-xs t-m" text-anchor="middle">a 0,30 m de la pared… o no</text>
+<path d="M200 98L266 98" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama1-m)"/>
+<path d="M440 98L506 98" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama1-m)"/>
+<text x="380" y="150" class="t t-xs t-m" text-anchor="middle" style="font-size:11px">Si una rueda está floja o patina, nadie se entera: el error se acumula.</text>
+<text x="20" y="190" class="t t-s t-b" text-anchor="start">Lazo cerrado</text>
+<rect x="30" y="230" width="120" height="56" rx="8" class="caja"/>
+<text x="90" y="255" class="t t-s t-b" text-anchor="middle">Deseada</text>
+<text x="90" y="271" class="t t-xs t-m" text-anchor="middle">d* = 0,30 m</text>
+<circle cx="190" cy="258" r="15" style="fill:var(--card);stroke:var(--muted);stroke-width:1.4"/>
+<text x="190" y="263" class="t t-s t-b" text-anchor="middle">−</text>
+<text x="173" y="246" class="t t-xs t-m" text-anchor="middle">+</text>
+<rect x="250" y="230" width="190" height="56" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="345" y="255" class="t t-s t-b" text-anchor="middle">Controlador PID</text>
+<text x="345" y="271" class="t t-xs t-m" text-anchor="middle">mira el error e = d − d*</text>
+<rect x="480" y="230" width="130" height="56" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="545" y="255" class="t t-s t-b" text-anchor="middle">Robot</text>
+<text x="545" y="271" class="t t-xs t-m" text-anchor="middle">uniciclo</text>
+<rect x="650" y="230" width="190" height="56" rx="8" class="caja"/>
+<text x="745" y="255" class="t t-s t-b" text-anchor="middle">Pared a la derecha</text>
+<text x="745" y="271" class="t t-xs t-m" text-anchor="middle">pose real y(t)</text>
+<path d="M150 258L174 258" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama1-m)"/>
+<path d="M205 258L246 258" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama1-m)"/>
+<text x="226" y="250" class="t t-xs t-m" text-anchor="middle">e</text>
+<path d="M440 258L476 258" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama1-m)"/>
+<text x="458" y="250" class="t t-xs t-m" text-anchor="middle">ω</text>
+<path d="M610 258L646 258" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama1-m)"/>
+<path d="M745 286L745 340L190 340L190 276" class="ln" style="stroke-width:2;" marker-end="url(#f07diagrama1-w)"/>
+<rect x="380" y="316" width="200" height="48" rx="8" class="caja"/>
+<text x="480" y="337" class="t t-s t-b" text-anchor="middle">Lidar a la derecha</text>
+<text x="480" y="353" class="t t-xs t-m" text-anchor="middle">d medida con σ = 2 cm</text>
+<text x="620" y="334" class="t t-xs t-m" text-anchor="middle">la medición cierra el lazo</text>
+</svg></div><figcaption><b>Lazo abierto y lazo cerrado.</b> Arriba, la orden entra al robot y nada compara la pose resultante con la deseada: si una rueda patina, el error se queda. Abajo, el lidar mide la distancia a la pared, el restador la compara con 0,30 m y el controlador PID corrige ω según el error.</figcaption></figure><div class="prose"><p>Cerrar el lazo no es gratis. Introduce un riesgo que el lazo abierto no tiene: si el controlador corrige demasiado, tarde o con ruido, <b>el propio lazo puede oscilar o volverse inestable</b>. Casi todo lo que sigue es cómo corregir lo justo.</p><p>El problema de la aspiradora es el siguiente. Va hacia +x a <b>v = 0,2 m/s constante</b> con la pared sur de la sala a su derecha (la que va de la base hasta el muro de x = 5 m). El lidar mide la distancia <span class="math">d</span> por el rayo que sale a −90°; con el rumbo <span class="math">\theta</span> que da el giróscopo, la distancia perpendicular es <span class="math">D = d\cos\theta</span>. El <b>error</b> es <span class="math">e = D - 0{,}30</span> m, positivo si está muy lejos de la pared. El controlador solo puede mandar la velocidad angular <span class="math">\omega</span> (saturada en ±2 rad/s), con un ciclo de 20 Hz (<span class="math">\Delta t = 0{,}05</span> s). (Una simplificación: el lidar real del curso da 5 barridos por segundo, así que un PID a 20 Hz reutilizaría el mismo barrido durante 4 ciclos; el simulador lee el rayo de −90° en cada ciclo, como si el lidar fuera más rápido.) Si <span class="math">e &gt; 0</span> debe girar hacia la pared, a la derecha, es decir con <span class="math">\omega &lt; 0</span>: de ahí el signo menos en todas las fórmulas.</p></div></section>
+<section><h2>Proporcional, integral y derivativo: qué corrige cada término</h2><div class="analogia"><b>Imagínalo así</b><p>Manejas por una calle estrecha y te desvías hacia la derecha. El <b>proporcional</b> es girar el volante <i>en proporción</i> a cuánto te desviaste: poco desvío, poco giro. El <b>derivativo</b> es mirar <i>qué tan rápido</i> te estás desviando: si te vas rápido, frenas el volante antes de pasarte al otro lado. El <b>integral</b> es recordar que llevas diez segundos con el auto jalando a la derecha, aunque ahora estés casi en el centro, y compensar de una vez ese defecto permanente.</p></div><div class="prose"><p>El controlador <b>PID</b> (<i>proportional-integral-derivative</i>, proporcional-integral-derivativo) suma tres correcciones sobre el mismo error <span class="math">e(t)</span>:</p><div class="math-display">u(t) = -\Big(K_p\, e(t) + K_i \int_0^t e(\tau)\,d\tau + K_d\, \frac{de}{dt}\Big),\qquad \omega = \operatorname{sat}_{\pm 2}(u)</div><ul><li><b><span class="math">K_p</span> (proporcional)</b> corrige <i>lo que falta ahora</i>: la orden es proporcional al error. Con <span class="math">K_p = 4</span> rad/s por metro y un error de 0,15 m, <span class="math">\omega = -0{,}6</span> rad/s. Una <span class="math">K_p</span> alta reacciona rápido pero tiende a pasarse de la meta; una baja es lenta.</li><li><b><span class="math">K_i</span> (integral)</b> corrige <i>lo que se arrastra</i>: suma el error en el tiempo, de modo que un error pequeño pero persistente termina generando una orden grande. Es lo que elimina el error final cuando algo empuja siempre al robot hacia un lado (una rueda floja, una pendiente, una carga).</li><li><b><span class="math">K_d</span> (derivativo)</b> corrige <i>lo que viene</i>: mide qué tan rápido cambia el error y frena antes de pasarse. Es el amortiguador. Su costo: derivar amplifica el ruido, porque el ruido cambia muy rápido.</li></ul><p>En un computador el tiempo es discreto, con <span class="math">\Delta t = 0{,}05</span> s. La integral se aproxima con una suma y la derivada con una diferencia:</p><div class="math-display">I_k = I_{k-1} + e_k\,\Delta t,\qquad \dot e_k \approx \frac{e_k - e_{k-1}}{\Delta t}</div><p>La derivada de una medición con 2 cm de ruido es muy nerviosa: dos lecturas seguidas pueden diferir 3 cm, y <span class="math">0{,}03/0{,}05 = 0{,}6</span> m/s de «velocidad del error» que no existe. Por eso el laboratorio y la práctica pasan la derivada por un <b>filtro de primer orden</b> (<i>low-pass filter</i>), <span class="math">\dot e^{f}_k = \dot e^{f}_{k-1} + 0{,}2\,(\dot e_k - \dot e^{f}_{k-1})</span>, una media móvil exponencial que suaviza sin retrasar demasiado.</p></div><figure class="fig fig-esquema" id="07-diagrama-2"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="Diagrama de bloques del controlador PID de la aspiradora. El error e es la distancia medida menos 0,30 metros. Tres ramas en paralelo: la proporcional multiplica el error por Kp, la integral suma el error en el tiempo y lo multiplica por Ki, la derivativa mide cuánto cambia el error y lo multiplica por Kd. Se suman, se saturan a más o menos 2 radianes por segundo y la orden de velocidad angular va a las ruedas. El signo menos de la salida hace que un error positivo gire el robot hacia la pared." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama2-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f07diagrama2-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama2-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f07diagrama2-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f07diagrama2-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">EL PID: TRES CORRECCIONES EN PARALELO SOBRE EL MISMO ERROR</text>
+<rect x="20" y="160" width="110" height="64" rx="8" class="caja"/>
+<text x="75" y="189" class="t t-s t-b" text-anchor="middle">Error e</text>
+<text x="75" y="205" class="t t-xs t-m" text-anchor="middle">d − 0,30 m</text>
+<path d="M130 192L200 192" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M200 80L200 330" class="ln" style="stroke-width:1.4"/>
+<rect x="250" y="54" width="240" height="64" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="370" y="83" class="t t-s t-b" text-anchor="middle">P: Kp · e</text>
+<text x="370" y="99" class="t t-xs t-m" text-anchor="middle">corrige lo que falta ahora</text>
+<rect x="250" y="160" width="240" height="64" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="370" y="189" class="t t-s t-b" text-anchor="middle">I: Ki · ∫e dt</text>
+<text x="370" y="205" class="t t-xs t-m" text-anchor="middle">corrige lo que se arrastra</text>
+<rect x="250" y="266" width="240" height="64" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="370" y="295" class="t t-s t-b" text-anchor="middle">D: Kd · de/dt</text>
+<text x="370" y="311" class="t t-xs t-m" text-anchor="middle">frena según la rapidez del error</text>
+<path d="M200 86L246 86" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M490 86L540 86" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M200 192L246 192" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M490 192L540 192" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M200 298L246 298" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M490 298L540 298" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<path d="M540 86L540 298" class="ln" style="stroke-width:1.4"/>
+<circle cx="570" cy="192" r="16" style="fill:var(--card);stroke:var(--muted);stroke-width:1.4"/>
+<text x="570" y="198" class="t t-s t-b" text-anchor="middle">Σ</text>
+<path d="M540 192L552 192" class="ln" style="stroke-width:1.4"/>
+<rect x="610" y="160" width="110" height="64" rx="8" class="caja"/>
+<text x="665" y="189" class="t t-s t-b" text-anchor="middle">u = −Σ</text>
+<text x="665" y="205" class="t t-xs t-m" text-anchor="middle">(giro hacia la pared)</text>
+<path d="M586 192L606 192" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<rect x="750" y="160" width="100" height="64" rx="8" class="caja"/>
+<text x="800" y="189" class="t t-s t-b" text-anchor="middle">Satura</text>
+<text x="800" y="205" class="t t-xs t-m" text-anchor="middle">|ω| ≤ 2 rad/s</text>
+<path d="M720 192L746 192" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-m)"/>
+<text x="800" y="250" class="t t-s t-b k-warm" text-anchor="middle">ω → ruedas</text>
+<path d="M800 224L800 236" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama2-w)"/>
+<text x="300" y="372" class="t t-xs t-m" text-anchor="start">Con v = 0,2 m/s: y″ ≈ v·ω, así que el robot ya "integra dos veces" lo que se le ordena.</text>
+</svg></div><figcaption><b>El PID en bloques.</b> Las tres ramas leen el mismo error, se suman, se saturan en ±2 rad/s y la orden ω va a las ruedas. Como la aspiradora tiene la pared a la derecha, la salida lleva un signo menos: un error positivo (lejos de la pared) produce un giro a la derecha.</figcaption></figure><div class="prose"><p>Una observación que explica por qué este problema necesita el derivativo. Con ángulos chicos, <span class="math">\dot y = v\sin\theta \approx v\theta</span> y <span class="math">\dot\theta = \omega</span>, de modo que <span class="math">\ddot y = v\,\omega</span>: <b>el robot ya integra dos veces lo que le ordenas</b>, un <b>doble integrador</b> (<i>double integrator</i>). Una orden proporcional al error sobre un doble integrador es como un resorte sin fricción: oscila para siempre. Sin <span class="math">K_d</span>, la aspiradora de este capítulo oscila alrededor de la pared sin apagarse, y con un escalón grande se estrella contra ella.</p></div><div class="lab" id="07-lab-1"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Sintoniza el PID de la aspiradora: sigue la pared y mira la respuesta al escalón</h3></div><p class="hint">La aspiradora arranca a 0,60 m de la pared sur de la sala (un escalón de 0,30 m respecto de los 0,30 m deseados) y avanza a 0,2 m/s hasta el muro de x = 5 m, 21,5 s después. Con los deslizadores mueve <span class="math">K_p</span>, <span class="math">K_i</span> y <span class="math">K_d</span> y mira la distancia real a la pared y la orden ω. Pruebas guiadas: (1) con <span class="math">K_d</span> = 0 mira cómo el robot oscila y, si el escalón es grande, choca; (2) con <span class="math">K_p</span> = 4 y <span class="math">K_d</span> = 6 ves una respuesta amortiguada; (3) sube el ruido del lidar a 5 cm con <span class="math">K_d</span> alto y mira la orden volverse nerviosa; (4) pon una rueda floja (sesgo 0,15 rad/s) con <span class="math">K_i</span> = 0 y luego con <span class="math">K_i</span> = 0,5. La semilla del ruido es fija (42) para que veas lo mismo que cualquiera; «Otra semilla del ruido» cambia solo el ruido.</p><style>
+[id="07-lab-1"] .r71-fig{margin:0;display:grid;gap:4px}
+[id="07-lab-1"] .r71-fig figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="07-lab-1"] .r71-fig canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+[id="07-lab-1"] .r71-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="07-lab-1"] .r71-sw{display:inline-block;width:12px;height:3px;margin-right:5px;vertical-align:3px}
+</style>
+<div class="ctls">
+  <label class="ctl">Kp (proporcional) <output id="r71-kp-o">4,0</output><input id="r71-kp" type="range" min="0" max="12" step="0.5" value="4" aria-label="Ganancia proporcional Kp, en radianes por segundo por metro"></label>
+  <label class="ctl">Ki (integral) <output id="r71-ki-o">0,0</output><input id="r71-ki" type="range" min="0" max="4" step="0.1" value="0" aria-label="Ganancia integral Ki"></label>
+  <label class="ctl">Kd (derivativo) <output id="r71-kd-o">6,0</output><input id="r71-kd" type="range" min="0" max="20" step="0.5" value="6" aria-label="Ganancia derivativa Kd"></label>
+  <label class="ctl">Escalón inicial (m) <output id="r71-es-o">0,30</output><input id="r71-es" type="range" min="0.1" max="0.6" step="0.05" value="0.3" aria-label="Distancia a la que empieza el robot por encima de la deseada, en metros"></label>
+  <label class="ctl">Ruido del lidar σ (cm) <output id="r71-sg-o">2</output><input id="r71-sg" type="range" min="0" max="6" step="0.5" value="2" aria-label="Desviación del ruido del lidar, en centímetros"></label>
+  <label class="ctl">Rueda floja: sesgo de ω (rad/s) <output id="r71-se-o">0,00</output><input id="r71-se" type="range" min="0" max="0.3" step="0.01" value="0" aria-label="Sesgo constante en la velocidad angular real, en radianes por segundo"></label>
+</div>
+<div class="opciones">
+  <label><span><input type="checkbox" id="r71-em"> Un empujón a los 10 s (la mueven 15 cm hacia afuera)</span></label>
+  <label><span><input type="checkbox" id="r71-an"> Anti-windup (no integrar mientras ω está saturado)</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r71-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r71-reset">Reiniciar</button>
+  <button type="button" id="r71-seed">Otra semilla del ruido</button>
+</div>
+<figure class="r71-fig"><canvas id="r71-c1" width="640" height="150" role="img" aria-label="Vista desde arriba de la pared sur de la sala. La aspiradora avanza hacia la derecha con la pared debajo y trata de mantenerse a 0,30 metros; la línea punteada marca esa distancia y el rastro muestra por dónde fue."></canvas><figcaption>La pared sur de la sala, vista desde arriba: la aspiradora avanza hacia la derecha a 0,2 m/s</figcaption></figure>
+<figure class="r71-fig"><canvas id="r71-c2" width="640" height="300" role="img" aria-label="Arriba, la distancia del centro de la aspiradora a la pared contra el tiempo, con la distancia deseada de 0,30 metros y su banda del 5 por ciento. Abajo, la velocidad angular que manda el controlador, entre menos 2 y 2 radianes por segundo."></canvas>
+  <div class="r71-ley"><span><i class="r71-sw" id="r71-s1"></i>distancia real a la pared</span><span><i class="r71-sw" id="r71-s2"></i>distancia deseada y banda del 5 %</span><span><i class="r71-sw" id="r71-s3"></i>ω que manda el PID (saturada en ±2 rad/s)</span></div></figure>
+<div class="readout texto" id="r71-out" aria-live="polite"><span>Cargando…</span></div></div></section>
+<section><h2>Sobrepaso, tiempo de establecimiento y error en estado estacionario</h2><div class="prose"><p>Para comparar dos sintonías hace falta medir su <b>respuesta al escalón</b> (<i>step response</i>): se cambia de golpe la referencia (o, aquí, el punto de partida) y se mira cómo llega el sistema a la nueva meta. Tres números la resumen:</p><ul><li><b>Sobrepaso</b> (<i>overshoot</i>): cuánto se pasa de la meta, como porcentaje del escalón. En la aspiradora, si arranca a 0,60 m y la meta es 0,30 m, un sobrepaso del 10 % significa que llega a 0,27 m de la pared antes de volver.</li><li><b>Tiempo de establecimiento</b> (<i>settling time</i>): desde qué instante la salida se queda dentro de una banda alrededor de la meta, por lo común ±2 % o ±5 %. Aquí, ±5 % del escalón, o sea ±1,5 cm.</li><li><b>Error en estado estacionario</b> (<i>steady-state error</i>): lo que falta cuando todo se calmó.</li></ul></div><figure class="fig fig-comparacion" id="07-diagrama-3"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Respuesta al escalón de la aspiradora que sigue la pared. La distancia empieza en 0,60 metros y la deseada es 0,30. Con Kp = 4 y Kd = 6 la curva baja, se pasa un poco (sobrepaso de unos 3 por ciento) y entra a la banda del 5 por ciento en unos 3 segundos. Con una rueda floja (sesgo de 0,15 radianes por segundo) y sin integral la curva se asienta a unos 4 centímetros de la deseada: error en estado estacionario." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama3-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f07diagrama3-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama3-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f07diagrama3-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f07diagrama3-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA RESPUESTA AL ESCALÓN Y TRES NÚMEROS PARA JUZGARLA</text>
+<rect x="80" y="214.6" width="480" height="13.8" style="fill:var(--good);opacity:.18"/>
+<path d="M80 221.5L560 221.5" class="ln ln-d s-tra" style="stroke-width:1.4;stroke:var(--good)"/>
+<text x="72" y="364" class="t t-xs t-m" text-anchor="end">0,0</text>
+<path d="M80 360L84 360" class="ln" style="stroke-width:1"/>
+<text x="72" y="271.7" class="t t-xs t-m" text-anchor="end">0,2</text>
+<path d="M80 267.7L84 267.7" class="ln" style="stroke-width:1"/>
+<text x="72" y="179.4" class="t t-xs t-m" text-anchor="end">0,4</text>
+<path d="M80 175.4L84 175.4" class="ln" style="stroke-width:1"/>
+<text x="72" y="87.1" class="t t-xs t-m" text-anchor="end">0,6</text>
+<path d="M80 83.1L84 83.1" class="ln" style="stroke-width:1"/>
+<path d="M80 60L80 360" class="ln" style="stroke-width:1.4"/>
+<path d="M80 360L560 360" class="ln" style="stroke-width:1.4"/>
+<path d="M80 360L80 365" class="ln" style="stroke-width:1"/>
+<text x="80" y="377" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M160 360L160 365" class="ln" style="stroke-width:1"/>
+<text x="160" y="377" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M240 360L240 365" class="ln" style="stroke-width:1"/>
+<text x="240" y="377" class="t t-xs t-m" text-anchor="middle">4</text>
+<path d="M320 360L320 365" class="ln" style="stroke-width:1"/>
+<text x="320" y="377" class="t t-xs t-m" text-anchor="middle">6</text>
+<path d="M400 360L400 365" class="ln" style="stroke-width:1"/>
+<text x="400" y="377" class="t t-xs t-m" text-anchor="middle">8</text>
+<path d="M480 360L480 365" class="ln" style="stroke-width:1"/>
+<text x="480" y="377" class="t t-xs t-m" text-anchor="middle">10</text>
+<path d="M560 360L560 365" class="ln" style="stroke-width:1"/>
+<text x="560" y="377" class="t t-xs t-m" text-anchor="middle">12</text>
+<text x="560" y="392" class="t t-xs t-m" text-anchor="end">t (s)</text>
+<text x="40" y="46" class="t t-xs t-m" text-anchor="start">d (m)</text>
+<path d="M80 83.1L86 84.3L92 87.9L98 93.4L104 100.4L110 108.5L116 117.3L122 126.5L128 135.9L134 145.3L140 154.5L146 163.3L152 171.8L158 179.7L164 187L170 193.6L176 199.6L182 204.8L188 209.3L194 213.1L200 216.2L206 218.8L212 220.8L218 222.4L224 223.6L230 224.4L236 224.9L242 225.3L248 225.4L254 225.4L260 225.3L266 225.1L272 224.8L278 224.5L284 224.2L290 223.9L296 223.6L302 223.4L308 223.1L314 222.8L320 222.6L326 222.4L332 222.2L338 222.1L344 222L350 221.9L356 221.8L362 221.7L368 221.6L374 221.6L380 221.5L386 221.5L392 221.5L398 221.5L404 221.5L410 221.5L416 221.5L422 221.5L428 221.5L434 221.5L440 221.5L446 221.5L452 221.5L458 221.5L464 221.5L470 221.5L476 221.5L482 221.5L488 221.5L494 221.5L500 221.5L506 221.5L512 221.5L518 221.5L524 221.5L530 221.5L536 221.5L542 221.5L548 221.5L554 221.5L560 221.5" class="ln s-tra" style="stroke-width:2.6;"/>
+<path d="M80 83.1L86 84.2L92 87.3L98 92.2L104 98.4L110 105.6L116 113.4L122 121.6L128 129.9L134 138.2L140 146.3L146 154.1L152 161.4L158 168.3L164 174.5L170 180.2L176 185.2L182 189.7L188 193.4L194 196.6L200 199.3L206 201.5L212 203.2L218 204.5L224 205.5L230 206.3L236 206.7L242 207L248 207.2L254 207.2L260 207.1L266 207L272 206.8L278 206.6L284 206.4L290 206.1L296 205.9L302 205.7L308 205.5L314 205.3L320 205.1L326 205L332 204.8L338 204.7L344 204.6L350 204.5L356 204.4L362 204.4L368 204.3L374 204.3L380 204.2L386 204.2L392 204.2L398 204.2L404 204.2L410 204.2L416 204.2L422 204.2L428 204.2L434 204.2L440 204.2L446 204.2L452 204.2L458 204.2L464 204.2L470 204.2L476 204.2L482 204.2L488 204.2L494 204.2L500 204.2L506 204.2L512 204.2L518 204.2L524 204.2L530 204.2L536 204.2L542 204.2L548 204.2L554 204.2L560 204.2" class="ln" style="stroke-width:2.0;stroke:var(--warm)"/>
+<text x="88" y="213.5" class="t t-xs k-good" text-anchor="start" style="fill:var(--good)">deseada 0,30 m</text>
+<circle cx="80.0" cy="83.1" r="4" style="fill:var(--accent)"/>
+<text x="92" y="87.1" class="t t-xs" text-anchor="start">arranca a 0,60 m (escalón de 0,30 m)</text>
+<text x="300" y="100" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">Kp = 4, Kd = 6</text>
+<text x="300" y="114" class="t t-xs t-m" text-anchor="start">sobrepaso ≈ 3 %, se asienta en ≈ 3 s</text>
+<text x="300" y="144" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">Kp = 4, Kd = 6 y rueda floja (0,15 rad/s)</text>
+<text x="300" y="158" class="t t-xs t-m" text-anchor="start">queda ≈ 4 cm de más para siempre</text>
+<rect x="600" y="60" width="240" height="300" rx="8" class="caja"/>
+<text x="720" y="86" class="t t-s t-b" text-anchor="middle">Las tres medidas</text>
+<text x="614" y="116" class="t t-s t-b" text-anchor="start">Sobrepaso</text>
+<text x="614" y="132" class="t t-xs t-m" text-anchor="start">cuánto se pasa de la meta,</text>
+<text x="614" y="146" class="t t-xs t-m" text-anchor="start">como % del escalón</text>
+<text x="614" y="186" class="t t-s t-b" text-anchor="start">Tiempo de establecimiento</text>
+<text x="614" y="202" class="t t-xs t-m" text-anchor="start">desde cuándo se queda dentro</text>
+<text x="614" y="216" class="t t-xs t-m" text-anchor="start">de la banda verde (±5 %)</text>
+<text x="614" y="256" class="t t-s t-b" text-anchor="start">Error en estado estacionario</text>
+<text x="614" y="272" class="t t-xs t-m" text-anchor="start">lo que falta cuando todo se</text>
+<text x="614" y="286" class="t t-xs t-m" text-anchor="start">calmó (curva naranja)</text>
+</svg></div><figcaption><b>La respuesta al escalón y sus tres números.</b> La curva azul (Kp = 4, Kd = 6) baja con un sobrepaso de unos 3 % y se asienta en unos 3 s; la naranja es el mismo PID con una rueda floja, sin integral: se asienta a unos 4 cm de la meta, el error en estado estacionario.</figcaption></figure><div class="prose"><p>Con <span class="math">K_p = 4</span>, <span class="math">K_i = 0</span> y <span class="math">K_d = 6</span>, el simulador de la práctica da un sobrepaso de 2,8 %, un tiempo de establecimiento de 3,0 s y un error final de 0,4 cm. Sube <span class="math">K_p</span> y la respuesta se vuelve más rápida y más nerviosa; sube <span class="math">K_d</span> y se amortigua, hasta que el ruido del lidar empieza a mandar. Sube <span class="math">K_i</span> y desaparece el error final, a cambio de más sobrepaso. <b>No existe una sintonía mejor en todo: es un compromiso</b> entre rapidez, suavidad, precisión y sensibilidad al ruido.</p><p>El error estacionario de una orden proporcional se puede calcular. Si una rueda floja agrega un sesgo constante <span class="math">b</span> al giro real, <span class="math">\omega_{real} = \omega + b</span>, y todo se calma, entonces <span class="math">\ddot e = 0</span> y <span class="math">\dot e = 0</span> y por tanto <span class="math">0 = -K_p e_{ss} + b</span>, es decir <span class="math">e_{ss} = b/K_p</span>. Con <span class="math">b = 0{,}15</span> rad/s y <span class="math">K_p = 4</span>, <span class="math">e_{ss} = 3{,}75</span> cm, que es lo que muestra la curva naranja. Con integral, <span class="math">e_{ss}</span> tiende a cero: mientras <span class="math">e \neq 0</span> la integral sigue creciendo y empujando.</p></div></section>
+<section><h2>Sintonía de Ziegler-Nichols y sintonía a mano</h2><div class="prose"><p><b>Sintonizar</b> es escoger <span class="math">K_p</span>, <span class="math">K_i</span>, <span class="math">K_d</span>. Hay dos caminos.</p><p>El primero es <b>a mano</b>, siguiendo el orden que la práctica enseña: pon <span class="math">K_i = K_d = 0</span> y sube <span class="math">K_p</span> hasta que la respuesta sea rápida pero algo oscilatoria; sube <span class="math">K_d</span> hasta amortiguar; agrega <span class="math">K_i</span> solo si queda un error final, poco a poco. En el laboratorio, los valores de partida (<span class="math">K_p = 4</span>, <span class="math">K_d = 6</span>) salen del modelo <span class="math">\ddot e + vK_d\dot e + vK_p e = 0</span> de más abajo: se buscan una <b>frecuencia natural</b> (<i>natural frequency</i>) <span class="math">\omega_n = \sqrt{vK_p}</span> y un <b>amortiguamiento</b> (<i>damping ratio</i>) <span class="math">\zeta = vK_d / (2\omega_n)</span> cercano a 0,7.</p><p>El segundo es el método de <b>Ziegler y Nichols</b> (John Ziegler y Nathaniel Nichols, 1942), la receta clásica para cuando no se tiene un modelo. Se pone el controlador en proporcional puro y se sube <span class="math">K_p</span> hasta que la salida oscile sin crecer ni apagarse. Esa ganancia es la <b>ganancia crítica</b> <span class="math">K_u</span> (<i>ultimate gain</i>) y el periodo de la oscilación es <span class="math">T_u</span>. El PID se calcula con una tabla:</p><div class="math-display">K_p = 0{,}6\,K_u,\qquad K_i = \frac{K_p}{T_i} = \frac{1{,}2\,K_u}{T_u},\qquad K_d = K_p\,T_d = 0{,}075\,K_u\,T_u,\qquad T_i = \frac{T_u}{2},\ T_d = \frac{T_u}{8}</div><p>La aspiradora de la pared no sirve para mostrarlo, porque su doble integrador oscila con <i>cualquier</i> <span class="math">K_p</span> y no tiene una ganancia crítica. Sí sirve el <b>lazo de velocidad de una rueda</b>: un motor responde como un sistema de primer orden con constante de tiempo de 0,3 s, y la orden tarda tres ciclos (0,15 s) en llegar. La práctica lo simula: la oscilación sostenida aparece con <span class="math">K_u = 3{,}09</span> y <span class="math">T_u = 0{,}59</span> s, y la tabla da <span class="math">K_p = 1{,}85</span>, <span class="math">K_i = 6{,}28</span>, <span class="math">K_d = 0{,}137</span>. Esa sintonía asienta en 1,7 s, pero con un <b>sobrepaso del 44 %</b>: Ziegler y Nichols buscaban una respuesta que decae a un cuarto de amplitud por ciclo, lo cual es agresivo para casi cualquier robot. Con <span class="math">K_p</span> y <span class="math">K_i</span> a la mitad, el sobrepaso baja al 7 % y se asienta en 1,4 s. Moraleja: la tabla da un <b>punto de partida</b>, y la sintonía fina es a mano.</p></div><figure class="fig fig-flujo" id="07-diagrama-7"><div class="lienzo"><svg viewBox="0 0 860 400" style="min-width:760px" role="img" aria-label="La receta de Ziegler-Nichols en siete pasos. Se pone el controlador en proporcional puro y se sube Kp hasta que la salida oscile sin crecer ni apagarse; se anotan la ganancia crítica Ku y el periodo Tu; la tabla da Kp, Ki y Kd; se prueba, y como el sobrepaso es de 44 por ciento, se ajusta a mano bajando Kp y Ki a la mitad." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama7-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama7-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LA RECETA DE ZIEGLER-NICHOLS: DE LA OSCILACIÓN SOSTENIDA A LA TABLA</text>
+<rect x="30" y="50" width="170" height="80" rx="8" class="caja"/>
+<text x="115" y="86" class="t t-s t-b" text-anchor="middle">1. Solo proporcional</text>
+<text x="115" y="102" class="t t-xs t-m" text-anchor="middle">Ki = 0 y Kd = 0</text>
+<rect x="240" y="50" width="170" height="80" rx="8" class="caja"/>
+<text x="325" y="78" class="t t-s t-b" text-anchor="middle">2. Subir Kp</text>
+<text x="325" y="94" class="t t-xs t-m" text-anchor="middle">de a poco, en el lazo</text>
+<text x="325" y="110" class="t t-xs t-m" text-anchor="middle">de velocidad de la rueda</text>
+<rect x="450" y="50" width="170" height="80" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="535" y="78" class="t t-s t-b" text-anchor="middle">3. ¿Oscila sin crecer</text>
+<text x="535" y="94" class="t t-xs t-m" text-anchor="middle">ni apagarse?</text>
+<text x="535" y="110" class="t t-xs t-m" text-anchor="middle">(oscilación sostenida)</text>
+<rect x="660" y="50" width="170" height="80" rx="8" class="caja"/>
+<text x="745" y="78" class="t t-s t-b" text-anchor="middle">4. Anotar Ku y Tu</text>
+<text x="745" y="94" class="t t-xs t-m" text-anchor="middle">Ku: esa ganancia</text>
+<text x="745" y="110" class="t t-xs t-m" text-anchor="middle">Tu: el periodo (0,59 s)</text>
+<path d="M200 90L236 90" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-m)"/>
+<path d="M410 90L446 90" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-m)"/>
+<path d="M620 90L656 90" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-m)"/>
+<text x="638" y="80" class="t t-xs t-b" text-anchor="middle">sí</text>
+<path d="M535 130L535 160L325 160L325 134" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-w)"/>
+<text x="430" y="154" class="t t-xs t-m" text-anchor="middle">no: sigue subiendo</text>
+<path d="M745 130L745 196L115 196L115 236" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-m)"/>
+<rect x="30" y="240" width="170" height="96" rx="8" class="caja"/>
+<text x="115" y="268" class="t t-s t-b" text-anchor="middle">5. Calcular la tabla</text>
+<text x="115" y="284" class="t t-xs t-m" text-anchor="middle">Kp = 0,6 Ku</text>
+<text x="115" y="300" class="t t-xs t-m" text-anchor="middle">Ki = 1,2 Ku / Tu</text>
+<text x="115" y="316" class="t t-xs t-m" text-anchor="middle">Kd = 0,075 Ku Tu</text>
+<rect x="240" y="240" width="170" height="96" rx="8" class="caja"/>
+<text x="325" y="268" class="t t-s t-b" text-anchor="middle">6. Probar</text>
+<text x="325" y="284" class="t t-xs t-m" text-anchor="middle">Kp = 1,85; Ki = 6,28</text>
+<text x="325" y="300" class="t t-xs t-m" text-anchor="middle">Kd = 0,137</text>
+<text x="325" y="316" class="t t-xs t-m" text-anchor="middle">sobrepaso de 44 %</text>
+<rect x="450" y="240" width="170" height="96" rx="8" class="caja" style="fill:var(--accent-soft)"/>
+<text x="535" y="268" class="t t-s t-b" text-anchor="middle">7. Ajustar a mano</text>
+<text x="535" y="284" class="t t-xs t-m" text-anchor="middle">Kp y Ki a la mitad</text>
+<text x="535" y="300" class="t t-xs t-m" text-anchor="middle">sobrepaso de 7 %</text>
+<text x="535" y="316" class="t t-xs t-m" text-anchor="middle">se asienta en 1,4 s</text>
+<path d="M200 288L236 288" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-m)"/>
+<path d="M410 288L446 288" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama7-m)"/>
+<text x="660" y="268" class="t t-xs t-m" text-anchor="start">Ku = 3,09 en el ejemplo del capítulo:</text>
+<text x="660" y="284" class="t t-xs t-m" text-anchor="start">la tabla es un punto de partida,</text>
+<text x="660" y="300" class="t t-xs t-m" text-anchor="start">no la sintonía final.</text>
+
+</svg></div><figcaption><b>La receta de Ziegler-Nichols.</b> Se lee de izquierda a derecha y, en la segunda fila, otra vez de izquierda a derecha. Se sube <span class="math">K_p</span> hasta la oscilación sostenida (si todavía no oscila, vuelve al paso 2), se anotan <span class="math">K_u</span> y <span class="math">T_u</span>, la tabla da el PID y el último paso lo ajusta a mano: es el camino del ejemplo de la rueda, con sus cifras.</figcaption></figure></section>
+<section><h2>Saturación e <i>integral windup</i></h2><div class="prose"><p>Los motores tienen un límite: la aspiradora no puede girar a más de 2 rad/s por mucho que el controlador lo pida. Esa <b>saturación</b> (<i>saturation</i>) rompe la suposición de que la orden <span class="math">u</span> se ejecuta tal cual. Y tiene una consecuencia sutil en el término integral.</p><p>Si la salida está saturada, el robot ya está dando todo lo que puede, pero el error sigue siendo grande y la integral <b>sigue acumulándolo</b>: <span class="math">I</span> crece a un valor enorme que no corresponde a nada real. Cuando por fin el robot se acerca a la meta y el error cambia de signo, esa integral acumulada tiene que «descargarse», y mientras tanto empuja al robot a pasarse. Es el <b>windup</b> de la integral (<i>integral windup</i>), por el resorte que se «enrolla» de más.</p></div><figure class="fig fig-comparacion" id="07-diagrama-4"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Integral windup. La aspiradora arranca a 0,80 metros de la pared con Kp = 10, Ki = 1 y Kd = 10. Mientras la orden de giro está saturada en 2 radianes por segundo, la integral sigue sumando error. Sin protección la curva se pasa de la meta el 20 por ciento del escalón (unos 0,10 metros); con anti-windup, que deja de integrar cuando la salida está saturada, el sobrepaso baja al 9 por ciento." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama4-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f07diagrama4-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama4-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f07diagrama4-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f07diagrama4-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">INTEGRAL WINDUP: LA INTEGRAL ACUMULA MIENTRAS LA SALIDA NO PUEDE MÁS</text>
+<path d="M80 270L560 270" class="ln ln-d" style="stroke-width:1.4;stroke:var(--good)"/>
+<text x="72" y="364" class="t t-xs t-m" text-anchor="end">0,0</text>
+<path d="M80 360L84 360" class="ln" style="stroke-width:1"/>
+<text x="72" y="274" class="t t-xs t-m" text-anchor="end">0,3</text>
+<path d="M80 270L84 270" class="ln" style="stroke-width:1"/>
+<text x="72" y="184" class="t t-xs t-m" text-anchor="end">0,6</text>
+<path d="M80 180L84 180" class="ln" style="stroke-width:1"/>
+<text x="72" y="94" class="t t-xs t-m" text-anchor="end">0,9</text>
+<path d="M80 90L84 90" class="ln" style="stroke-width:1"/>
+<path d="M80 60L80 360" class="ln" style="stroke-width:1.4"/>
+<path d="M80 360L560 360" class="ln" style="stroke-width:1.4"/>
+<path d="M80 360L80 365" class="ln" style="stroke-width:1"/>
+<text x="80" y="377" class="t t-xs t-m" text-anchor="middle">0</text>
+<path d="M148.6 360L148.6 365" class="ln" style="stroke-width:1"/>
+<text x="148.6" y="377" class="t t-xs t-m" text-anchor="middle">2</text>
+<path d="M217.1 360L217.1 365" class="ln" style="stroke-width:1"/>
+<text x="217.1" y="377" class="t t-xs t-m" text-anchor="middle">4</text>
+<path d="M285.7 360L285.7 365" class="ln" style="stroke-width:1"/>
+<text x="285.7" y="377" class="t t-xs t-m" text-anchor="middle">6</text>
+<path d="M354.3 360L354.3 365" class="ln" style="stroke-width:1"/>
+<text x="354.3" y="377" class="t t-xs t-m" text-anchor="middle">8</text>
+<path d="M422.9 360L422.9 365" class="ln" style="stroke-width:1"/>
+<text x="422.9" y="377" class="t t-xs t-m" text-anchor="middle">10</text>
+<path d="M491.4 360L491.4 365" class="ln" style="stroke-width:1"/>
+<text x="491.4" y="377" class="t t-xs t-m" text-anchor="middle">12</text>
+<path d="M560 360L560 365" class="ln" style="stroke-width:1"/>
+<text x="560" y="377" class="t t-xs t-m" text-anchor="middle">14</text>
+<text x="560" y="392" class="t t-xs t-m" text-anchor="end">t (s)</text>
+<text x="40" y="46" class="t t-xs t-m" text-anchor="start">d (m)</text>
+<path d="M80 120L85.1 121.3L90.3 125.2L95.4 130.2L100.6 135.5L105.7 141.1L110.9 147.1L116 153.3L121.1 159.9L126.3 166.6L131.4 173.6L136.6 180.8L141.7 188.2L146.9 195.7L152 203.3L157.1 211.1L162.3 219L167.4 226.9L172.6 234.9L177.7 243.1L182.9 251.2L188 259.5L193.1 267.8L198.3 276L203.4 283.5L208.6 290.1L213.7 295.1L218.9 298.3L224 299.9L229.1 300L234.3 299.1L239.4 297.5L244.6 295.7L249.7 293.8L254.9 292L260 290.5L265.1 289.3L270.3 288.4L275.4 287.7L280.6 287.2L285.7 286.9L290.9 286.6L296 286.4L301.1 286.3L306.3 286.1L311.4 285.9L316.6 285.7L321.7 285.4L326.9 285.2L332 284.9L337.1 284.6L342.3 284.4L347.4 284.1L352.6 283.8L357.7 283.6L362.9 283.3L368 283.1L373.1 282.9L378.3 282.7L383.4 282.4L388.6 282.2L393.7 282L398.9 281.8L404 281.6L409.1 281.4L414.3 281.2L419.4 281.1L424.6 280.9L429.7 280.7L434.9 280.5L440 280.3L445.1 280.2L450.3 280L455.4 279.8L460.6 279.7L465.7 279.5L470.9 279.3L476 279.2L481.1 279L486.3 278.9L491.4 278.7L496.6 278.6L501.7 278.4L506.9 278.3L512 278.2L517.1 278L522.3 277.9L527.4 277.8L532.6 277.6L537.7 277.5L542.9 277.4L548 277.2L553.1 277.1L558.3 277" class="ln" style="stroke-width:2.6;stroke:var(--warm)"/>
+<path d="M80 120L85.1 121.3L90.3 125.2L95.4 130.2L100.6 135.4L105.7 141.1L110.9 147L116 153.2L121.1 159.6L126.3 166.3L131.4 173.2L136.6 180.2L141.7 187.4L146.9 194.8L152 202.3L157.1 209.9L162.3 217.6L167.4 225.4L172.6 233.3L177.7 241.3L182.9 249.3L188 257.3L193.1 264.8L198.3 271.5L203.4 276.9L208.6 280.8L213.7 283L218.9 283.9L224 283.7L229.1 282.8L234.3 281.5L239.4 280.1L244.6 278.8L249.7 277.6L254.9 276.7L260 276L265.1 275.5L270.3 275.3L275.4 275.1L280.6 275.1L285.7 275.1L290.9 275.1L296 275.1L301.1 275.1L306.3 275.1L311.4 275L316.6 274.9L321.7 274.9L326.9 274.8L332 274.7L337.1 274.6L342.3 274.5L347.4 274.4L352.6 274.3L357.7 274.2L362.9 274.1L368 274L373.1 274L378.3 273.9L383.4 273.8L388.6 273.8L393.7 273.7L398.9 273.7L404 273.6L409.1 273.5L414.3 273.5L419.4 273.4L424.6 273.4L429.7 273.3L434.9 273.2L440 273.2L445.1 273.1L450.3 273.1L455.4 273L460.6 273L465.7 272.9L470.9 272.9L476 272.8L481.1 272.8L486.3 272.7L491.4 272.7L496.6 272.7L501.7 272.6L506.9 272.6L512 272.5L517.1 272.5L522.3 272.4L527.4 272.4L532.6 272.4L537.7 272.3L542.9 272.3L548 272.2L553.1 272.2L558.3 272.2" class="ln s-tra" style="stroke-width:2.6;"/>
+<text x="88" y="262" class="t t-xs" text-anchor="start" style="fill:var(--good)">deseada 0,30 m</text>
+<rect x="80" y="58" width="97.7" height="8" style="fill:var(--warm);opacity:.3"/>
+<text x="86" y="52" class="t t-xs" text-anchor="start" style="fill:var(--warm)">ω saturada</text>
+<rect x="600" y="60" width="240" height="300" rx="8" class="caja"/>
+<text x="720" y="86" class="t t-s t-b" text-anchor="middle">Dos PID iguales</text>
+<text x="614" y="120" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">Naranja: integral siempre activa</text>
+<text x="614" y="136" class="t t-xs t-m" text-anchor="start">sobrepaso unos 20 % del escalón</text>
+<text x="614" y="190" class="t t-xs t-b" text-anchor="start" style="fill:var(--accent)">Azul: anti-windup</text>
+<text x="614" y="206" class="t t-xs t-m" text-anchor="start">sobrepaso unos 10 % del escalón</text>
+<text x="614" y="260" class="t t-xs t-m" text-anchor="start">Regla: mientras u esté</text>
+<text x="614" y="274" class="t t-xs t-m" text-anchor="start">saturado, no se suma e a la</text>
+<text x="614" y="288" class="t t-xs t-m" text-anchor="start">integral (clamping).</text>
+<text x="614" y="330" class="t t-xs t-mono" text-anchor="start">Kp = 10, Ki = 1, Kd = 10</text>
+</svg></div><figcaption><b>Integral windup.</b> El mismo PID (Kp = 10, Ki = 1, Kd = 10) desde 0,80 m de la pared. La banda naranja arriba marca los instantes con ω saturada. La curva naranja deja la integral siempre activa y se pasa unos 20 % del escalón; la azul no integra mientras la salida está saturada (<i>anti-windup</i> por <i>clamping</i>) y se pasa unos 10 %.</figcaption></figure><div class="prose"><p>La defensa más simple es el <b>anti-windup por recorte</b> (<i>clamping</i>): si la salida está saturada, no se suma el error a la integral (el laboratorio lo activa con la casilla). Existen otras, como recalcular la integral hacia atrás para que la salida deje de saturarse (<i>back-calculation</i>), pero la idea es la misma: <b>el controlador debe saber que su orden no se está cumpliendo</b>. En el laboratorio, pon el escalón en 0,5 m, <span class="math">K_p</span> = 10, <span class="math">K_i</span> = 1, <span class="math">K_d</span> = 10 y activa y desactiva la casilla de anti-windup.</p></div></section>
+<section><h2>Estabilidad en una línea: polos y la función de transferencia</h2><div class="prose"><p>Un sistema es <b>estable</b> (<i>stable</i>) si, tras una perturbación chica, vuelve a su equilibrio en vez de alejarse. Con la aspiradora lo puedes ver en una línea. Partimos de las ecuaciones linealizadas, <span class="math">\ddot y = v\omega</span> con <span class="math">\omega = -(K_p e + K_d\dot e)</span> y <span class="math">e = y - y^*</span> (la referencia <span class="math">y^*</span> es constante, así que <span class="math">\ddot e = \ddot y</span>):</p><div class="math-display">\ddot e + v K_d\,\dot e + v K_p\,e = 0</div><p>Es la ecuación de un resorte con amortiguador. Para estudiarla se usa la <b>transformada de Laplace</b> (<i>Laplace transform</i>), que convierte derivadas en multiplicaciones por <span class="math">s</span> (<span class="math">\dot e \to sE</span>, <span class="math">\ddot e \to s^2 E</span>) y la ecuación diferencial en una ecuación algebraica:</p><div class="math-display">\big(s^2 + vK_d\, s + vK_p\big)\,E(s) = 0</div><p>El polinomio entre paréntesis es el <b>polinomio característico</b> y sus raíces son los <b>polos</b> (<i>poles</i>) del lazo. Cada polo <span class="math">s = \sigma + j\Omega</span> aporta un término <span class="math">e^{\sigma t}\,(\cos\Omega t, \sin\Omega t)</span> a la respuesta: crece si <span class="math">\sigma &gt; 0</span>, se apaga si <span class="math">\sigma &lt; 0</span> y oscila a frecuencia <span class="math">\Omega</span> si es complejo. La regla: <b>todos los polos con parte real negativa (semiplano izquierdo) significa estable</b>. Con <span class="math">v = 0{,}2</span> y <span class="math">K_p = 4</span>:</p><div class="tbl"><table><thead><tr><th><span class="math">K_d</span></th><th>Polinomio</th><th>Polos</th><th>Respuesta</th></tr></thead><tbody><tr><td>0</td><td><span class="math">s^2 + 0{,}8</span></td><td><span class="math">\pm 0{,}89\,j</span></td><td>oscila sin apagarse (justo en el límite)</td></tr><tr><td>6</td><td><span class="math">s^2 + 1{,}2s + 0{,}8</span></td><td><span class="math">-0{,}6 \pm 0{,}66\,j</span></td><td>oscila y se apaga (<span class="math">\zeta = 0{,}67</span>)</td></tr><tr><td>12</td><td><span class="math">s^2 + 2{,}4s + 0{,}8</span></td><td><span class="math">-2</span> y <span class="math">-0{,}4</span></td><td>sin oscilar (<b>sobreamortiguado</b>, <i>overdamped</i>)</td></tr></tbody></table></div></div><figure class="fig fig-esquema" id="07-diagrama-5"><div class="lienzo"><svg viewBox="0 0 860 420" style="min-width:760px" role="img" aria-label="Estabilidad en una línea: los polos del lazo. Con velocidad 0,2 metros por segundo y Kp = 4 la ecuación del error es s al cuadrado más 0,2·Kd·s más 0,8 igual a cero. Sin derivativo (Kd = 0) los polos están sobre el eje imaginario, en más y menos 0,89 j: oscila sin apagarse. Con Kd = 6 los polos son menos 0,6 más o menos 0,66 j: oscilan y se apagan. Con Kd = 12 los dos polos son reales, menos 2 y menos 0,4: sin oscilar. Todo polo en el semiplano izquierdo significa un lazo estable." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama5-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f07diagrama5-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama5-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f07diagrama5-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f07diagrama5-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">LOS POLOS DEL LAZO: A LA IZQUIERDA SE APAGA, SOBRE EL EJE SE OSCILA SIEMPRE</text>
+<rect x="50" y="60" width="250" height="320" style="fill:var(--good);opacity:.08"/>
+<rect x="300" y="60" width="200" height="320" style="fill:var(--warm);opacity:.08"/>
+<path d="M50 220L500 220" class="ln" style="stroke-width:1.4" marker-end="url(#f07diagrama5-m)"/>
+<path d="M300 380L300 58" class="ln" style="stroke-width:1.4" marker-end="url(#f07diagrama5-m)"/>
+<text x="498" y="238" class="t t-xs t-m" text-anchor="end">Re(s)</text>
+<text x="306" y="72" class="t t-xs t-m" text-anchor="start">Im(s)</text>
+<text x="60" y="96" class="t t-xs t-b" text-anchor="start" style="fill:var(--good)">estable: se apaga</text>
+<text x="490" y="96" class="t t-xs t-b" text-anchor="end" style="fill:var(--warm)">inestable: crece</text>
+<path d="M294 115.7L306 127.7" class="ln" style="stroke-width:3;stroke:var(--warm)"/>
+<path d="M294 127.7L306 115.7" class="ln" style="stroke-width:3;stroke:var(--warm)"/>
+<path d="M294 312.3L306 324.3" class="ln" style="stroke-width:3;stroke:var(--warm)"/>
+<path d="M294 324.3L306 312.3" class="ln" style="stroke-width:3;stroke:var(--warm)"/>
+<path d="M228 141.1L240 153.1" class="ln" style="stroke-width:3;stroke:var(--accent)"/>
+<path d="M228 153.1L240 141.1" class="ln" style="stroke-width:3;stroke:var(--accent)"/>
+<path d="M228 286.9L240 298.9" class="ln" style="stroke-width:3;stroke:var(--accent)"/>
+<path d="M228 298.9L240 286.9" class="ln" style="stroke-width:3;stroke:var(--accent)"/>
+<path d="M74 214L86 226" class="ln" style="stroke-width:3;stroke:var(--good)"/>
+<path d="M74 226L86 214" class="ln" style="stroke-width:3;stroke:var(--good)"/>
+<path d="M250 214L262 226" class="ln" style="stroke-width:3;stroke:var(--good)"/>
+<path d="M250 226L262 214" class="ln" style="stroke-width:3;stroke:var(--good)"/>
+<text x="312" y="125.7" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">Kd = 0: ±0,89 j</text>
+<text x="220" y="135.1" class="t t-xs t-b" text-anchor="end" style="fill:var(--accent)">Kd = 6: −0,6 ± 0,66 j</text>
+<text x="80" y="242" class="t t-xs t-b" text-anchor="middle" style="fill:var(--good)">−2</text>
+<text x="256" y="242" class="t t-xs t-b" text-anchor="middle" style="fill:var(--good)">−0,4</text>
+<text x="168" y="266" class="t t-xs t-b" text-anchor="middle" style="fill:var(--good)">Kd = 12: dos polos reales</text>
+<rect x="540" y="60" width="300" height="320" rx="8" class="caja"/>
+<text x="690" y="86" class="t t-s t-b" text-anchor="middle">El modelo del seguimiento</text>
+<text x="556" y="118" class="t t-xs t-mono" text-anchor="start">y″ = v·ω  y  ω = −(Kp·e + Kd·e′)</text>
+<text x="556" y="150" class="t t-s t-mono" text-anchor="start">e″ + v·Kd·e′ + v·Kp·e = 0</text>
+<text x="556" y="184" class="t t-xs t-mono" text-anchor="start">polos: s² + 0,2·Kd·s + 0,8 = 0</text>
+<text x="556" y="216" class="t t-xs t-mono" text-anchor="start">ωn = √(v·Kp) = 0,89 rad/s</text>
+<text x="556" y="236" class="t t-xs t-mono" text-anchor="start">ζ = v·Kd / (2·ωn)</text>
+<text x="556" y="270" class="t t-xs" text-anchor="start">Kd = 0 → ζ = 0   (sin amortiguar)</text>
+<text x="556" y="288" class="t t-xs" text-anchor="start">Kd = 6 → ζ = 0,67 (poco sobrepaso)</text>
+<text x="556" y="306" class="t t-xs" text-anchor="start">Kd = 12 → ζ = 1,34 (sobreamortiguado)</text>
+<text x="556" y="340" class="t t-xs t-m" text-anchor="start">Se linealizó con ángulos chicos.</text>
+</svg></div><figcaption><b>Los polos del lazo.</b> Cada equis es un polo para un valor de Kd con Kp = 4 y v = 0,2 m/s. Sobre el eje imaginario (Kd = 0) el lazo oscila sin apagarse; a la izquierda se apaga, y con dos polos reales no hay oscilación. A la derecha del eje, la respuesta crecería.</figcaption></figure><div class="prose"><p>El sobrepaso de un sistema de segundo orden con <span class="math">\zeta = 0{,}67</span> es <span class="math">e^{-\pi\zeta/\sqrt{1-\zeta^2}} \approx 5{,}9\,\%</span> en la teoría lineal; el simulador da entre 3 y 4,5 % (según el ruido del lidar) porque filtra la derivada y usa senos de verdad en vez de ángulos chicos. La <b>función de transferencia</b> (<i>transfer function</i>) es el cociente <span class="math">G(s) = Y(s)/U(s)</span> de las transformadas de salida y entrada: aquí la planta es <span class="math">G(s) = v/s^2</span>, el doble integrador, y el controlador es <span class="math">C(s) = K_p + K_d s</span>. El lazo cerrado tiene como denominador <span class="math">1 + C(s)G(s)</span>, de donde sale el mismo polinomio de arriba. Para sistemas con más piezas (la dinámica del <a href="05-dinamica.html">capítulo 5</a>, los retardos y las constantes de tiempo de los motores) se usan los mismos conceptos con polinomios más largos; las herramientas completas están en el <a href="https://aaramirez.github.io/mate-ecuaciones-diferenciales/temario.html" target="_blank" rel="noopener">temario de Ecuaciones diferenciales</a>.</p><p>Los retardos son la causa más frecuente de inestabilidad real: si la orden llega tarde, el controlador corrige lo que ya cambió. En el lazo de la rueda de la sección anterior, un retardo de 0,15 s es lo que permite que exista una ganancia crítica.</p></div></section>
+<section><h2>Seguir una trayectoria: persecución pura (<i>pure pursuit</i>) y el controlador de Stanley</h2><div class="prose"><p>Mantener una distancia es una meta; llevar a la aspiradora de la base a la cocina por la ruta que dibujó el planificador es otra. Ahora la referencia es un <b>camino</b>: una lista de puntos por los que hay que pasar. Sin planificador todavía (el <a href="11-planificacion-de-movimiento.html">capítulo 11</a> lo calcula), usaremos esta ruta a mano por la sala, la puerta de la cocina y el mesón: base <span class="math">(0{,}5;\ 0{,}3)</span>, <span class="math">(1{,}4;\ 0{,}9)</span>, <span class="math">(1{,}4;\ 3{,}3)</span>, <span class="math">(4{,}3;\ 3{,}3)</span>, <span class="math">(4{,}3;\ 4{,}5)</span> y la cocina <span class="math">(6{,}5;\ 4{,}5)</span>. Mide 9,78 m.</p></div><div class="analogia"><b>Imagínalo así</b><p>Vas en bicicleta siguiendo un sendero y miras un punto del sendero unos metros adelante, no el que tienes bajo la rueda. Diriges hacia ese punto: si está a la izquierda, giras a la izquierda. Si miras muy cerca, corriges cada pequeño desvío y vas nervioso; si miras muy lejos, cortas las curvas.</p></div><div class="prose"><p>La <b>persecución pura</b> (<i>pure pursuit</i>, Craig Coulter, Carnegie Mellon, 1992) hace exactamente eso. En cada ciclo:</p><ol class="steps"><li><span>Busca el punto de la ruta más cercano a la aspiradora.</span></li><li><span>Avanza sobre la ruta una <b>distancia de anticipación</b> (<i>lookahead distance</i>) <span class="math">L</span> y marca ese <b>punto objetivo</b>.</span></li><li><span>Calcula el ángulo <span class="math">\alpha</span> entre el rumbo del robot y la línea hacia el objetivo, y traza el <b>arco de círculo</b> que parte del robot y llega al objetivo.</span></li></ol><p>Ese arco tiene curvatura <span class="math">\kappa = 2\sin\alpha / L</span>. Se deduce de que el robot está en la cuerda de longitud <span class="math">L</span> de un círculo de radio <span class="math">R</span> y que la cuerda forma con la tangente el ángulo <span class="math">\alpha</span>: <span class="math">L = 2R\sin\alpha</span>, así que <span class="math">\kappa = 1/R = 2\sin\alpha / L</span>. La aspiradora es un <b>uniciclo</b> (<i>unicycle</i>: un modelo de robot que solo avanza y gira; la velocidad angular es <span class="math">\omega = v\kappa</span>), de modo que:</p><div class="math-display">\omega = \frac{2\,v\,\sin\alpha}{L}</div></div><figure class="fig fig-esquema" id="07-diagrama-6"><div class="lienzo"><svg viewBox="0 0 860 440" style="min-width:760px" role="img" aria-label="Geometría de la persecución pura. La aspiradora, en el origen y mirando a la derecha, escoge sobre la ruta el punto objetivo que está a la distancia de anticipación L. El ángulo alfa es el que hay entre su rumbo y la línea al objetivo. Ese arco de círculo tiene curvatura kappa igual a 2 seno de alfa sobre L, y la velocidad angular es omega igual a v por kappa. Una L grande da curvas suaves que cortan esquinas; una L chica sigue la ruta de cerca pero oscila." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="f07diagrama6-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--good)"/></marker><marker id="f07diagrama6-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--muted)"/></marker><marker id="f07diagrama6-w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--warm)"/></marker><marker id="f07diagrama6-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--accent)"/></marker><marker id="f07diagrama6-i" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--ink)"/></marker></defs>
+<text x="20" y="24" class="t t-xs t-b t-m" text-anchor="start">PERSECUCIÓN PURA: UN ARCO DE CÍRCULO HACIA UN PUNTO DE LA RUTA, A DISTANCIA L</text>
+<path d="M30 290L400 290L500 200L560 120" class="ln ln-d" style="stroke-width:2.4;stroke:var(--good)"/>
+<text x="34" y="276" class="t t-xs" text-anchor="start" style="fill:var(--good)">ruta planeada</text>
+<circle cx="150" cy="370" r="170" style="fill:none;stroke:var(--warm);stroke-width:1.5;stroke-dasharray:4 4"/>
+<circle cx="150" cy="370" r="17" style="fill:var(--accent);"/>
+<path d="M150 370L190 370" class="ln" style="stroke-width:2.4" marker-end="url(#f07diagrama6-i)"/>
+<path d="M150 370L290 370" class="ln ln-d" style="stroke-width:1"/>
+<text x="146" y="406" class="t t-xs t-b" text-anchor="middle" style="fill:var(--accent)">aspiradora</text>
+<circle cx="300" cy="290" r="6" style="fill:var(--warm);"/>
+<path d="M150 370L300 290" class="ln" style="stroke-width:2" marker-end="url(#f07diagrama6-w)"/>
+<text x="304" y="278" class="t t-xs t-b" text-anchor="start" style="fill:var(--warm)">objetivo</text>
+<text x="213" y="326" class="t t-s t-b" text-anchor="end" style="fill:var(--warm)">L</text>
+<text x="212" y="362" class="t t-s t-b" text-anchor="start">α</text>
+<path d="M200 370A50 50 0 0 0 194.1 346.5" class="ln" style="stroke-width:1.2"/>
+<path d="M150 370A153 153 0 0 0 300.0 290" class="ln" style="stroke-width:2.4;stroke:var(--accent);fill:none"/>
+<text x="270" y="300" class="t t-xs" text-anchor="start" style="fill:var(--accent)">arco que recorre</text>
+<text x="560" y="90" class="t t-s t-b" text-anchor="start">En el marco del robot:</text>
+<text x="560" y="118" class="t t-xs" text-anchor="start">α = ángulo entre su rumbo y el objetivo</text>
+<text x="560" y="150" class="t t-s t-mono" text-anchor="start">κ = 2·sen α / L</text>
+<text x="560" y="180" class="t t-s t-mono" text-anchor="start">ω = v·κ</text>
+<text x="560" y="214" class="t t-xs" text-anchor="start">L grande → suave, corta esquinas</text>
+<text x="560" y="232" class="t t-xs" text-anchor="start">L chica → pegada a la ruta, nerviosa</text>
+<text x="560" y="268" class="t t-xs t-m" text-anchor="start">En la casa: L = 0,4 m ≈ 2,4 radios</text>
+<text x="560" y="286" class="t t-xs t-m" text-anchor="start">del robot da un desvío máximo de</text>
+<text x="560" y="304" class="t t-xs t-m" text-anchor="start">unos 15 cm en toda la ruta.</text>
+</svg></div><figcaption><b>Persecución pura.</b> La aspiradora escoge sobre la ruta el punto a distancia <span class="math">L</span> y traza el arco de círculo que lo alcanza. Una <span class="math">L</span> chica pega el robot a la ruta pero lo hace oscilar; una <span class="math">L</span> grande suaviza y corta las esquinas.</figcaption></figure><div class="prose"><p>Con <span class="math">L = 0{,}4</span> m, <span class="math">v = 0{,}2</span> m/s y <span class="math">\alpha = 30^\circ</span>, <span class="math">\kappa = 2\sin 30^\circ / 0{,}4 = 2{,}5</span> m⁻¹ y <span class="math">\omega = 0{,}5</span> rad/s. El único parámetro, <span class="math">L</span>, es un compromiso. En la casa, con motores de constante de tiempo 0,3 s, la práctica da: con <span class="math">L = 0{,}1</span> m el desvío máximo de la ruta es de 7,6 cm pero tarda 49,5 s; con <span class="math">L = 0{,}4</span> m es de 15 cm y tarda 47,7 s; con <span class="math">L = 1{,}5</span> m es de 61 cm y llega en 40,4 s, porque corta todas las esquinas. Una regla práctica es escoger <span class="math">L</span> proporcional a la velocidad (un poco más de <span class="math">L</span> cuanto más rápido).</p></div><div class="lab" id="07-lab-2"><div class="lab-title"><span class="tag">Laboratorio</span><h3>Persecución pura: cambia la distancia de anticipación y mira al robot cortar curvas u oscilar</h3></div><p class="hint">La aspiradora sigue la ruta verde de la base a la cocina. Mueve la distancia de anticipación <span class="math">L</span> (por omisión 0,4 m), la velocidad y la constante de tiempo de los motores, y mira el desvío máximo respecto de la ruta y la holgura mínima con las paredes y los muebles. Pruebas guiadas: (1) <span class="math">L</span> = 1,5 m: el robot corta las esquinas; (2) <span class="math">L</span> = 0,1 m con velocidad 0,3 m/s y constante de tiempo 0,6 s: el robot serpentea; (3) pon la constante de tiempo en 0,05 s y mira cuánto mejora <span class="math">L</span> chica; (4) mira la holgura mínima con <span class="math">L</span> = 1,5 m: es lo que le queda a la aspiradora antes de rozar una pared o el marco de la puerta.</p><style>
+[id="07-lab-2"] .r72-fig{margin:0;display:grid;gap:4px}
+[id="07-lab-2"] .r72-fig figcaption{font:600 .78rem var(--f-display);color:var(--muted)}
+[id="07-lab-2"] .r72-fig canvas{width:100%;max-width:640px;height:auto;display:block;border-radius:8px;border:1px solid var(--line);background:var(--paper)}
+[id="07-lab-2"] .r72-ley{display:flex;flex-wrap:wrap;gap:4px 14px;font:500 .78rem var(--f-display);color:var(--muted)}
+[id="07-lab-2"] .r72-sw{display:inline-block;width:12px;height:3px;margin-right:5px;vertical-align:3px}
+</style>
+<div class="ctls">
+  <label class="ctl">Distancia de anticipación L (m) <output id="r72-l-o">0,40</output><input id="r72-l" type="range" min="0.1" max="1.5" step="0.05" value="0.4" aria-label="Distancia de anticipación de la persecución pura, en metros"></label>
+  <label class="ctl">Velocidad v (m/s) <output id="r72-v-o">0,20</output><input id="r72-v" type="range" min="0.1" max="0.3" step="0.05" value="0.2" aria-label="Velocidad de avance, en metros por segundo"></label>
+  <label class="ctl">Constante de tiempo de los motores τ (s) <output id="r72-t-o">0,30</output><input id="r72-t" type="range" min="0.05" max="0.8" step="0.05" value="0.3" aria-label="Constante de tiempo de los motores, en segundos"></label>
+</div>
+<div class="opciones">
+  <label><span><input type="checkbox" id="r72-ci" checked> Mostrar el círculo de anticipación y el punto objetivo</span></label>
+  <label><span><input type="checkbox" id="r72-ru" checked> Mostrar la ruta planeada</span></label>
+</div>
+<div class="btns">
+  <button type="button" id="r72-play" class="primary" aria-pressed="false">Iniciar</button>
+  <button type="button" id="r72-reset">Reiniciar</button>
+</div>
+<figure class="r72-fig"><canvas id="r72-c1" width="640" height="480" role="img" aria-label="La casa del curso vista desde arriba con la ruta planeada de la base a la cocina (línea verde), el recorrido real de la aspiradora y, durante la animación, el círculo de anticipación y el punto objetivo sobre la ruta."></canvas><figcaption>La casa: la ruta (verde) va de la base a la cocina; el rastro azul es por donde pasó la aspiradora</figcaption></figure>
+<figure class="r72-fig"><canvas id="r72-c2" width="640" height="150" role="img" aria-label="Desvío lateral de la aspiradora respecto de la ruta, en metros, contra el tiempo."></canvas>
+  <div class="r72-ley"><span><i class="r72-sw" id="r72-s1"></i>distancia a la ruta (m)</span><span><i class="r72-sw" id="r72-s2"></i>ω ordenada (rad/s, escala ±2)</span></div></figure>
+<div class="readout texto" id="r72-out" aria-live="polite"><span>Cargando…</span></div></div><div class="prose"><p>El <b>controlador de Stanley</b> (<i>Stanley controller</i>) viene de un auto, no de una aspiradora: es el que usó el vehículo ganador del DARPA (<i>Defense Advanced Research Projects Agency</i>, la agencia de investigación de defensa de EE. UU.) Grand Challenge de 2005 (Thrun y colaboradores, Stanford). Pensado para un vehículo con dirección en las ruedas delanteras, mide dos errores respecto del segmento de camino más cercano al <b>eje delantero</b>: el error de rumbo <span class="math">\psi</span> y el error lateral <span class="math">e</span> (distancia perpendicular al camino). El ángulo de dirección es</p><div class="math-display">\delta = \psi + \arctan\!\left(\frac{k\,e}{v}\right)</div><p>El primer término alinea el vehículo con el camino y el segundo lo acerca, con más fuerza cuanto mayor el error lateral y menor la velocidad (el arco tangente limita el giro a ±90°). A diferencia de la persecución pura, no necesita escoger una distancia de anticipación, y con <span class="math">e = 0</span> y <span class="math">\psi = 0</span> la orden se anula; la constante <span class="math">k</span> juega un papel parecido al de <span class="math">K_p</span>. Para una aspiradora de tracción diferencial, que puede girar en el sitio, la persecución pura es suficiente. Para un auto o un tractor, con dirección en el eje delantero, o un robot que lleva remolque, se prefiere Stanley o un controlador predictivo (MPC, <i>model predictive control</i>); es lo mismo conceptualmente, un lazo que corrige un error lateral y uno de rumbo.</p></div><div class="practica"><div class="practica-title"><span class="tag">En la terminal</span><h3>Simula el PID de la pared, sintoniza con Ziegler-Nichols y persigue la ruta de la cocina</h3></div><p>Necesitas la carpeta <code>robotica</code> con el entorno virtual activado y <code>casa.py</code> del <a href="01-que-es-un-robot.html">capítulo 1</a> en ella. Solo usa NumPy y Matplotlib.</p><ol class="steps"><li><span>Guarda este script como <code>pid.py</code>:</span></li></ol><div class="code-copia code-lineas"><pre tabindex="0"><code><span class="ln">"""pid.py: el PID de la aspiradora sigue la pared sur de la sala, y la persecución pura la lleva a la cocina.</span>
+<span class="ln"></span>
+<span class="ln">Uso:</span>
+<span class="ln">    python pid.py                          Kp = 4, Ki = 0, Kd = 6: respuesta al escalón y pid.png</span>
+<span class="ln">    python pid.py --kp 4 --ki 0 --kd 0     solo proporcional</span>
+<span class="ln">    python pid.py --kp 4 --ki 0.5 --kd 6 --sesgo 0.15</span>
+<span class="ln">    python pid.py --persecucion --L 0.4    persecución pura de la base a la cocina</span>
+<span class="ln">Usa la casa de casa.py (la del capítulo 1): from casa import CASA, ROBOT, segmentos, lidar, mover</span>
+<span class="ln">"""</span>
+<span class="ln">import argparse</span>
+<span class="ln">import math</span>
+<span class="ln"></span>
+<span class="ln">import numpy as np</span>
+<span class="ln"></span>
+<span class="ln">from casa import ROBOT, lidar, mover, segmentos</span>
+<span class="ln"></span>
+<span class="ln">DT = 1 / ROBOT["hz_control"]  # 0,05 s</span>
+<span class="ln">V = 0.2                       # m/s, constante</span>
+<span class="ln">REF = 0.30                    # distancia deseada a la pared, del centro del robot</span>
+<span class="ln">W_MAX = ROBOT["w_max"]        # 2 rad/s</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def seguir_pared(kp, ki, kd, escalon=0.30, sesgo=0.0, anti=False, ruido=0.02, semilla=42, t_fin=21.5):</span>
+<span class="ln">    """Sigue la pared sur (y = 0) con la pared a la derecha. Devuelve el tiempo, la distancia real y la salida w."""</span>
+<span class="ln">    rng = np.random.default_rng(semilla)</span>
+<span class="ln">    segs = segmentos()</span>
+<span class="ln">    pose = (0.4, REF + escalon, 0.0)</span>
+<span class="ln">    integral, e_ant, de = 0.0, None, 0.0</span>
+<span class="ln">    t_, y_, w_ = [], [], []</span>
+<span class="ln">    for k in range(round(t_fin / DT) + 1):</span>
+<span class="ln">        x, y, th = pose</span>
+<span class="ln">        # el lidar mide a la derecha (-90 grados); con el rumbo del giróscopo se proyecta a la perpendicular</span>
+<span class="ln">        barrido = lidar(pose, segs)</span>
+<span class="ln">        d = (barrido[270] + rng.normal(0, ruido)) * math.cos(th)</span>
+<span class="ln">        e = d - REF</span>
+<span class="ln">        if e_ant is not None:</span>
+<span class="ln">            de += 0.2 * ((e - e_ant) / DT - de)        # derivada filtrada</span>
+<span class="ln">        e_ant = e</span>
+<span class="ln">        u = -(kp * e + ki * integral + kd * de)</span>
+<span class="ln">        w = max(-W_MAX, min(W_MAX, u))</span>
+<span class="ln">        if not (anti and w != u):                       # anti-windup: no integrar saturado</span>
+<span class="ln">            integral += e * DT</span>
+<span class="ln">        t_.append(k * DT)</span>
+<span class="ln">        y_.append(y)</span>
+<span class="ln">        w_.append(w)</span>
+<span class="ln">        if y &lt; ROBOT["radio"]:                          # el parachoques toca la pared: se acabó</span>
+<span class="ln">            print(f"La aspiradora choca con la pared a los {k * DT:.1f} s")</span>
+<span class="ln">            break</span>
+<span class="ln">        pose = mover(pose, V, w + sesgo, DT)</span>
+<span class="ln">    return np.array(t_), np.array(y_), np.array(w_)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def metricas(t, y, escalon=0.30):</span>
+<span class="ln">    """Sobrepaso (%), tiempo de establecimiento al 5 % (s) y error final (cm)."""</span>
+<span class="ln">    sobrepaso = 100 * max(0.0, REF - y.min()) / escalon</span>
+<span class="ln">    fuera = np.nonzero(np.abs(y - REF) &gt; 0.05 * escalon)[0]</span>
+<span class="ln">    t_est = t[fuera[-1] + 1] if len(fuera) and fuera[-1] + 1 &lt; len(t) else (t[-1] if len(fuera) else 0.0)</span>
+<span class="ln">    ess = 100 * (y[-40:].mean() - REF)</span>
+<span class="ln">    return sobrepaso, t_est, ess</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def persecucion_pura(pose, ruta, i, anticipacion, ciclica=False):</span>
+<span class="ln">    """Una orden de persecución pura. ruta: lista de puntos (en un lazo, el último es el primero); i: tramo actual.</span>
+<span class="ln">    Devuelve (v, w, i, desvío): la velocidad fija, la velocidad angular, el tramo y la distancia a la ruta."""</span>
+<span class="ln">    x, y, th = pose</span>
+<span class="ln">    n = len(ruta) - 1                                   # número de tramos</span>
+<span class="ln">    mejor = (1e9, i, 0.0)</span>
+<span class="ln">    for k in range(8):</span>
+<span class="ln">        j = i + k</span>
+<span class="ln">        if j &gt;= n:</span>
+<span class="ln">            if not ciclica:</span>
+<span class="ln">                break</span>
+<span class="ln">            j -= n</span>
+<span class="ln">        (x1, y1), (x2, y2) = ruta[j], ruta[j + 1]</span>
+<span class="ln">        ex, ey = x2 - x1, y2 - y1</span>
+<span class="ln">        t = max(0.0, min(1.0, ((x - x1) * ex + (y - y1) * ey) / (ex * ex + ey * ey)))</span>
+<span class="ln">        d = math.hypot(x - x1 - t * ex, y - y1 - t * ey)</span>
+<span class="ln">        if d &lt; mejor[0] - 1e-9:</span>
+<span class="ln">            mejor = (d, j, t)</span>
+<span class="ln">    desvio, i, t = mejor</span>
+<span class="ln">    px = ruta[i][0] + t * (ruta[i + 1][0] - ruta[i][0])</span>
+<span class="ln">    py = ruta[i][1] + t * (ruta[i + 1][1] - ruta[i][1])</span>
+<span class="ln">    resta, j = anticipacion, i                          # avanza 'anticipacion' metros sobre la ruta</span>
+<span class="ln">    while True:</span>
+<span class="ln">        sx, sy = ruta[j + 1]</span>
+<span class="ln">        tramo = math.hypot(sx - px, sy - py)</span>
+<span class="ln">        if tramo &gt;= resta:</span>
+<span class="ln">            gx, gy = px + resta / tramo * (sx - px), py + resta / tramo * (sy - py)</span>
+<span class="ln">            break</span>
+<span class="ln">        resta -= tramo</span>
+<span class="ln">        px, py, j = sx, sy, j + 1</span>
+<span class="ln">        if j &gt;= n:</span>
+<span class="ln">            if not ciclica:</span>
+<span class="ln">                gx, gy = px, py</span>
+<span class="ln">                break</span>
+<span class="ln">            j = 0</span>
+<span class="ln">    ang = math.atan2(gy - y, gx - x) - th</span>
+<span class="ln">    alfa = math.atan2(math.sin(ang), math.cos(ang))</span>
+<span class="ln">    curvatura = 2 * math.sin(alfa) / anticipacion</span>
+<span class="ln">    return V, max(-W_MAX, min(W_MAX, V * curvatura)), i, desvio</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln"># ---------------------------------------------------------------- Ziegler-Nichols sobre el lazo de velocidad de una rueda</span>
+<span class="ln">TAU_MOTOR, RETARDO = 0.3, 3          # el motor es un retardo de primer orden (0,3 s) y la orden tarda 3 ciclos (0,15 s)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def lazo_rueda(kp, ki=0.0, kd=0.0, t_fin=40.0, ref=1.0):</span>
+<span class="ln">    """Velocidad de una rueda (m/s) con un PID sobre un motor de primer orden con retardo. Devuelve y(t)."""</span>
+<span class="ln">    wr, integral, e_ant = 0.0, 0.0, None</span>
+<span class="ln">    cola = [0.0] * RETARDO</span>
+<span class="ln">    y = []</span>
+<span class="ln">    for _ in range(round(t_fin / DT)):</span>
+<span class="ln">        e = ref - wr</span>
+<span class="ln">        integral += e * DT</span>
+<span class="ln">        de = 0.0 if e_ant is None else (e - e_ant) / DT</span>
+<span class="ln">        e_ant = e</span>
+<span class="ln">        cola.append(kp * e + ki * integral + kd * de)</span>
+<span class="ln">        wr += (cola.pop(0) - wr) * DT / TAU_MOTOR</span>
+<span class="ln">        y.append(wr)</span>
+<span class="ln">    return np.array(y)</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def ziegler_nichols():</span>
+<span class="ln">    """Método de la oscilación sostenida: sube Kp hasta que la rueda oscile sin apagarse (Ku, periodo Tu)."""</span>
+<span class="ln">    def sostenida(kp):</span>
+<span class="ln">        e = lazo_rueda(kp, t_fin=60) - 1.0</span>
+<span class="ln">        return np.ptp(e[1000:1200]) &gt;= np.ptp(e[800:1000]) * 0.9999 and np.ptp(e[1000:1200]) &gt; 1e-9</span>
+<span class="ln">    lo, hi = 0.5, 50.0</span>
+<span class="ln">    for _ in range(40):</span>
+<span class="ln">        mid = (lo + hi) / 2</span>
+<span class="ln">        lo, hi = (lo, mid) if sostenida(mid) else (mid, hi)</span>
+<span class="ln">    ku = (lo + hi) / 2</span>
+<span class="ln">    e = lazo_rueda(ku, t_fin=40) - 1.0</span>
+<span class="ln">    cruces = [k * DT for k in range(1, len(e)) if e[k - 1] &gt; 0 &gt;= e[k]]</span>
+<span class="ln">    tu = float(np.mean(np.diff(cruces[-6:])))</span>
+<span class="ln">    return ku, tu</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def evaluar_rueda(kp, ki, kd):</span>
+<span class="ln">    y = lazo_rueda(kp, ki, kd, t_fin=10)</span>
+<span class="ln">    fuera = np.nonzero(np.abs(y - 1) &gt; 0.05)[0]</span>
+<span class="ln">    return 100 * (y.max() - 1), (fuera[-1] + 1) * DT</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">RUTA_COCINA = [(0.5, 0.3), (1.4, 0.9), (1.4, 3.3), (4.3, 3.3), (4.3, 4.5), (6.5, 4.5)]</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">def ir_a_la_cocina(anticipacion=0.4, tau=0.3):</span>
+<span class="ln">    """Persecución pura de la base a la cocina; tau es el retardo de los motores (s)."""</span>
+<span class="ln">    pose, w_real, i = (0.5, 0.3, math.pi / 2), 0.0, 0</span>
+<span class="ln">    desvios, t = [], 0.0</span>
+<span class="ln">    while t &lt; 200:</span>
+<span class="ln">        v, w, i, d = persecucion_pura(pose, RUTA_COCINA, i, anticipacion)</span>
+<span class="ln">        w_real += (w - w_real) * DT / tau</span>
+<span class="ln">        pose = mover(pose, v, w_real, DT)</span>
+<span class="ln">        desvios.append(d)</span>
+<span class="ln">        t += DT</span>
+<span class="ln">        if math.hypot(pose[0] - 6.5, pose[1] - 4.5) &lt; 0.1:</span>
+<span class="ln">            break</span>
+<span class="ln">    return t, max(desvios), float(np.mean(desvios))</span>
+<span class="ln"></span>
+<span class="ln"></span>
+<span class="ln">if __name__ == "__main__":</span>
+<span class="ln">    ap = argparse.ArgumentParser()</span>
+<span class="ln">    ap.add_argument("--kp", type=float, default=4.0)</span>
+<span class="ln">    ap.add_argument("--ki", type=float, default=0.0)</span>
+<span class="ln">    ap.add_argument("--kd", type=float, default=6.0)</span>
+<span class="ln">    ap.add_argument("--escalon", type=float, default=0.30)</span>
+<span class="ln">    ap.add_argument("--sesgo", type=float, default=0.0, help="rueda floja: rad/s extra en el giro real")</span>
+<span class="ln">    ap.add_argument("--anti", action="store_true", help="anti-windup")</span>
+<span class="ln">    ap.add_argument("--persecucion", action="store_true")</span>
+<span class="ln">    ap.add_argument("--zn", action="store_true", help="sintonía de Ziegler-Nichols del lazo de velocidad de una rueda")</span>
+<span class="ln">    ap.add_argument("--L", type=float, default=0.4, help="distancia de anticipación (m)")</span>
+<span class="ln">    a = ap.parse_args()</span>
+<span class="ln">    if a.zn:</span>
+<span class="ln">        ku, tu = ziegler_nichols()</span>
+<span class="ln">        print(f"Oscilación sostenida: Ku = {ku:.2f}, Tu = {tu:.2f} s")</span>
+<span class="ln">        kp, ki, kd = 0.6 * ku, 1.2 * ku / tu, 0.075 * ku * tu</span>
+<span class="ln">        so, te = evaluar_rueda(kp, ki, kd)</span>
+<span class="ln">        print(f"Ziegler-Nichols (PID): Kp = {kp:.2f}, Ki = {ki:.2f}, Kd = {kd:.3f} -&gt; sobrepaso {so:.0f} %, se asienta en {te:.1f} s")</span>
+<span class="ln">        so, te = evaluar_rueda(kp / 2, ki / 2, kd)</span>
+<span class="ln">        print(f"A mano (Kp y Ki a la mitad):   Kp = {kp / 2:.2f}, Ki = {ki / 2:.2f}, Kd = {kd:.3f} -&gt; sobrepaso {so:.0f} %, se asienta en {te:.1f} s")</span>
+<span class="ln">    elif a.persecucion:</span>
+<span class="ln">        t, dmax, dmed = ir_a_la_cocina(a.L)</span>
+<span class="ln">        print(f"Persecución pura con L = {a.L:.2f} m: llega a la cocina en {t:.1f} s; "</span>
+<span class="ln">              f"desvío máximo de la ruta {dmax:.3f} m y medio {dmed:.3f} m")</span>
+<span class="ln">    else:</span>
+<span class="ln">        import matplotlib</span>
+<span class="ln">        matplotlib.use("Agg")</span>
+<span class="ln">        import matplotlib.pyplot as plt</span>
+<span class="ln">        t, y, w = seguir_pared(a.kp, a.ki, a.kd, escalon=a.escalon, sesgo=a.sesgo, anti=a.anti)</span>
+<span class="ln">        so, te, ess = metricas(t, y, a.escalon)</span>
+<span class="ln">        print(f"PID Kp={a.kp:g} Ki={a.ki:g} Kd={a.kd:g}: sobrepaso {so:.1f} %, "</span>
+<span class="ln">              f"tiempo de establecimiento {te:.1f} s, error final {ess:.1f} cm, "</span>
+<span class="ln">              f"{int((np.abs(w) &gt;= W_MAX - 1e-9).sum())} ciclos saturados")</span>
+<span class="ln">        fig, ax = plt.subplots(2, 1, figsize=(8, 6), sharex=True)</span>
+<span class="ln">        ax[0].plot(t, y, label="distancia a la pared")</span>
+<span class="ln">        ax[0].axhline(REF, color="k", ls="--", label="deseada 0,30 m")</span>
+<span class="ln">        ax[0].axhspan(REF - 0.015, REF + 0.015, color="g", alpha=0.15, label="banda del 5 %")</span>
+<span class="ln">        ax[0].set_ylabel("m")</span>
+<span class="ln">        ax[0].legend()</span>
+<span class="ln">        ax[1].plot(t, w, color="C3")</span>
+<span class="ln">        ax[1].set_ylabel("ω (rad/s)")</span>
+<span class="ln">        ax[1].set_xlabel("t (s)")</span>
+<span class="ln">        fig.savefig("pid.png", dpi=100, bbox_inches="tight")</span>
+<span class="ln">        print("Listo: pid.png")</span></code></pre><button type="button" class="ver-todo" aria-expanded="false">Ver las 206 líneas</button><button type="button" class="copiar copiar-todo">Copiar</button></div><ol class="steps" start="2" style="counter-reset:st 1"><li><span>Con el entorno activado, ejecuta la sintonía de partida y mira la figura <code>pid.png</code>:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python pid.py</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="3" style="counter-reset:st 2"><li><span>Prueba variantes, una por vez, y compara lo que imprime:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python pid.py --kp 4 --ki 0 --kd 0 --escalon 0.1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --kp 4 --ki 0 --kd 6 --sesgo 0.15</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --kp 4 --ki 0.5 --kd 6 --sesgo 0.15</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --kp 10 --ki 1 --kd 10 --escalon 0.5</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --kp 10 --ki 1 --kd 10 --escalon 0.5 --anti</code><button type="button" class="copiar">Copiar</button></div></div></div><ol class="steps" start="4" style="counter-reset:st 3"><li><span>Sintoniza con Ziegler-Nichols el lazo de velocidad de una rueda, y persigue la ruta de la base a la cocina con tres distancias de anticipación:</span></li></ol><div class="cmds"><div class="cmd-panel" data-so="win mac linux"><div class="cmd-l"><code>python pid.py --zn</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --persecucion --L 0.1</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --persecucion --L 0.4</code><button type="button" class="copiar">Copiar</button></div><div class="cmd-l"><code>python pid.py --persecucion --L 1.5</code><button type="button" class="copiar">Copiar</button></div></div></div><p><b>Qué observar:</b> el caso base imprime un sobrepaso de 2,8 %, un tiempo de establecimiento de 3,0 s y un error final de 0,4 cm. Sin derivativo (<code>--kd 0</code>), con un escalón de 0,10 m, la aspiradora oscila cada vez más y choca con la pared a los 17,5 s. Con la rueda floja y sin integral el error final es de unos 4 cm, y con <code>--ki 0.5</code> desaparece (a costa de un sobrepaso de 8,8 %). Con <code>--kp 10 --ki 1 --kd 10 --escalon 0.5</code> el sobrepaso es de unos 20 % del escalón sin protección y de unos 10 % con <code>--anti</code> (el valor exacto es 19,6 % y 10,3 %; cambia un poco con la semilla del ruido). <code>--zn</code> imprime <span class="math">K_u</span> = 3,09, <span class="math">T_u</span> = 0,59 s y la sintonía de tabla, con un sobrepaso de 44 % (la «a mano» baja a 7 %). La persecución pura da 49,5 s y 7,6 cm de desvío con <span class="math">L</span> = 0,1 m, 47,7 s y 15 cm con 0,4 m, y 40,4 s y 61 cm con 1,5 m.</p></div><div class="caso"><b>Un caso real</b><p><b>El PID es la capa de abajo de casi todo robot.</b> Un fabricante de robots de bodega de la región mueve cada rueda con un PID de velocidad que corre en el microcontrolador del motor, muchas veces por segundo, y sobre él ejecuta el seguimiento de la ruta que le entrega el planificador. Cuando el robot «se desvía», rara vez falla el algoritmo de arriba: lo común es una ganancia mal sintonizada, un motor que satura o una integral enrollada. El técnico de campo abre el registro de la respuesta al escalón, como la figura de este capítulo, y ajusta tres números.</p></div><div class="ml"><b>En la práctica</b><p><b>Dónde vive esto hoy.</b> En ROS 2 (<i>Robot Operating System 2</i>), la biblioteca <code>control_toolbox</code> trae una clase PID con límites y anti-windup, que usan los controladores de <code>ros2_control</code> para mover motores. La pila de navegación Nav2 ofrece como controladores de trayectoria, entre otros, una versión de la persecución pura con velocidad regulada (<i>Regulated Pure Pursuit</i>), una ventana dinámica (DWB, <i>Dynamic Window B</i>, variante de la <i>dynamic window approach</i>) y un controlador predictivo por integrales de camino (MPPI, <i>model predictive path integral</i>). Todos hacen en el fondo lo de este capítulo: leer un error y mandar una velocidad. El <a href="12-ros-y-robots-reales.html">capítulo 12</a> los conecta con el resto del sistema. Y cuando el modelo es demasiado complicado para escribir un controlador a mano, se puede <b>aprender el control</b> a partir de recompensas, tema de <a href="https://aaramirez.github.io/aprendizaje-por-refuerzo/12-refuerzo-en-el-mundo.html" target="_blank" rel="noopener">Aprendizaje por refuerzo</a>.</p></div></section>
+<section><h2>La idea clave</h2><div class="prose"><p><b>Medir el error y corregirlo sin parar: la realimentación vuelve robusto a un sistema imperfecto.</b> El PID suma una corrección proporcional al error (lo que falta), una a su integral (lo que se arrastra) y una a su derivada (lo que viene). Se juzga por su respuesta al escalón (sobrepaso, tiempo de establecimiento, error final), se sintoniza con un método de partida y con ajuste a mano, necesita cuidado con la saturación (<i>windup</i>) y es estable cuando los polos del lazo están a la izquierda. Para seguir una ruta, la persecución pura apunta a un punto a distancia <span class="math">L</span> por un arco de curvatura <span class="math">2\sin\alpha/L</span>. La incertidumbre sigue ahí: el controlador supone que sabe su posición, y el <a href="08-filtro-de-kalman.html">capítulo 8</a> empieza a quitarle esa suposición.</p></div></section>
+<section><h2>Pruébate</h2><div class="quiz"><h3>Pruébate</h3><details><summary>¿Qué diferencia un lazo abierto de uno cerrado, y por qué «avanza a 0,2 m/s con ω = 0» no mantiene a la aspiradora recta?</summary><p>El abierto ejecuta las órdenes sin mirar el resultado; el cerrado mide, compara con la referencia y corrige. Una rueda un poco más floja que la otra la hace curvar y nada lo corrige. Con el lidar y un PID el error se mide y se corrige.</p></details><details><summary>Con <span class="math">K_p = 4</span> rad/s por metro, ¿qué ω manda un PID proporcional si la aspiradora está a 0,45 m de la pared y la meta es 0,30 m?</summary><p><span class="math">e = 0{,}15</span> m, así que <span class="math">\omega = -4 \cdot 0{,}15 = -0{,}6</span> rad/s: gira a la derecha, hacia la pared, a 0,6 rad/s (34° por segundo).</p></details><details><summary>Con <span class="math">v = 0{,}2</span> m/s y <span class="math">K_p = 4</span>, ¿cuánto vale la frecuencia natural <span class="math">\omega_n</span> y qué <span class="math">K_d</span> da <span class="math">\zeta = 1</span>?</summary><p><span class="math">\omega_n = \sqrt{vK_p} = \sqrt{0{,}8} = 0{,}894</span> rad/s. De <span class="math">\zeta = vK_d/(2\omega_n) = 1</span> sale <span class="math">K_d = 2\omega_n/v = 8{,}9</span>.</p></details><details><summary>Una rueda floja suma 0,10 rad/s al giro real y el controlador es proporcional con <span class="math">K_p = 4</span>. ¿Cuánto vale el error final y cómo se elimina?</summary><p><span class="math">e_{ss} = b/K_p = 0{,}10/4 = 0{,}025</span> m, es decir 2,5 cm. Con un término integral: la integral sigue creciendo mientras haya error y termina cancelando el sesgo.</p></details><details><summary>Una prueba de Ziegler-Nichols da <span class="math">K_u = 3{,}09</span> y <span class="math">T_u = 0{,}59</span> s. ¿Qué <span class="math">K_p</span> y <span class="math">K_i</span> propone la tabla del PID, y por qué conviene bajarlos?</summary><p><span class="math">K_p = 0{,}6 \cdot 3{,}09 = 1{,}85</span> y <span class="math">K_i = 1{,}2 \cdot 3{,}09/0{,}59 = 6{,}28</span>. La tabla busca una respuesta que decae a un cuarto por ciclo, con un sobrepaso del 44 %; para un robot se bajan a la mitad (sobrepaso de 7 %).</p></details><details><summary>¿Qué es el windup y cómo lo evita un anti-windup por recorte?</summary><p>Es la integral que sigue acumulando error mientras la salida está saturada, y después empuja de más. El recorte deja de sumar el error a la integral mientras la orden esté saturada.</p></details><details><summary>Con <span class="math">L = 0{,}4</span> m, <span class="math">v = 0{,}2</span> m/s y <span class="math">\alpha = 30^\circ</span>, ¿cuánto vale ω en persecución pura?</summary><p><span class="math">\omega = 2v\sin\alpha/L = 2 \cdot 0{,}2 \cdot 0{,}5/0{,}4 = 0{,}5</span> rad/s.</p></details></div></section>
+<section><h2>Para investigar</h2><div class="investiga"><h3>Para investigar</h3><p class="hint">Estas preguntas no se responden en el capítulo: búscalas por tu cuenta.</p><ol><li>¿Qué es el controlador predictivo basado en modelo (MPC) y por qué se usa cuando hay límites en la velocidad y en la aceleración que un PID no sabe respetar?</li><li>¿Qué es el criterio de estabilidad de Routh-Hurwitz y cómo permite saber si todas las raíces de un polinomio están a la izquierda sin calcularlas?</li><li>¿Qué es el margen de fase y de ganancia de un lazo, y qué dicen sobre qué tan cerca de la inestabilidad está un sistema con retardos?</li><li>Cuando se cambia de golpe la referencia, derivar el error da un pico enorme en la orden (<i>derivative kick</i>). ¿Cómo se evita derivando solo la medición, y qué pierde el controlador al hacerlo?<small>Pista: busca «PID derivative on measurement derivative kick».</small></li><li>¿Qué es un controlador de dos grados de libertad y por qué un prefiltro de la referencia suaviza el escalón sin tocar el rechazo de perturbaciones?</li><li>¿Qué ventaja tiene la transformación bilineal de Tustin sobre Euler al convertir un controlador continuo en uno discreto, y cómo cambia la región de estabilidad del plano <span class="math">s</span> al plano <span class="math">z</span>?<small>Pista: busca «Tustin bilinear transform discretization PID».</small></li></ol></div></section>
+<section><h2>Para saber más</h2><div class="vids"><span>Para saber más</span><a class="vid" href="https://fbswiki.org/wiki/index.php/Main_Page" target="_blank" rel="noopener">Åström y Murray, <i>Feedback Systems: An Introduction for Scientists and Engineers</i> <small>el libro de realimentación, gratis, en inglés</small></a><a class="vid" href="https://modernrobotics.org/" target="_blank" rel="noopener">Lynch y Park, <i>Modern Robotics</i> <small>el control de robots (capítulos 11 y 13) desde la velocidad de una articulación hasta la fuerza, gratis, en inglés</small></a><a class="vid" href="https://www.ri.cmu.edu/pub_files/pub3/coulter_r_craig_1992_1/coulter_r_craig_1992_1.pdf" target="_blank" rel="noopener">Coulter, «Implementation of the Pure Pursuit Path Tracking Algorithm» (1992) <small>el informe técnico original de la persecución pura, en inglés</small></a><a class="vid" href="https://www.ri.cmu.edu/pub_files/2009/2/Automatic_Steering_Methods_for_Autonomous_Automobile_Path_Tracking.pdf" target="_blank" rel="noopener">Snider, «Automatic Steering Methods for Autonomous Automobile Path Tracking» (2009, CMU-RI-TR-09-08) <small>informe técnico que compara la persecución pura, Stanley y otros métodos de seguimiento, en inglés</small></a><a class="vid" href="https://docs.nav2.org/" target="_blank" rel="noopener">Documentación de Nav2 <small>la pila de navegación de ROS 2, donde la persecución pura es un controlador más, en inglés</small></a><a class="vid" href="https://www.youtube.com/playlist?list=PLn8PRpmsu08pQBgjxYFXSsODEF3Jqmm-y" target="_blank" rel="noopener">«Understanding PID Control» (YouTube, canal de MATLAB, serie de Brian Douglas) <small>una serie visual de control, en inglés</small></a><a class="vid" href="https://aaramirez.github.io/mate-ecuaciones-diferenciales/temario.html" target="_blank" rel="noopener">Temario de Ecuaciones diferenciales <small>la herramienta matemática de los polos y de Laplace</small></a></div></section>
+<label class="got"><input type="checkbox" id="got"> Lo tengo claro</label>
+<nav class="pager" id="pager" aria-label="Capítulo anterior y siguiente"></nav>
+</main>
+</div>
+<footer><span>Generado, editado y curado por <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">Alexander A. Ramírez M.</a></span><span>El contenido se comparte bajo la licencia <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.es" target="_blank" rel="noopener">CC BY-SA 4.0, Atribución/Reconocimiento-CompartirIgual 4.0 Internacional</a>.</span><span>© 2002–<span data-anio>2026</span> Alexander A. Ramírez M. · <a href="https://www.linkedin.com/in/alexander-ramirez-morales/" target="_blank" rel="noopener">LinkedIn</a> · <a href="https://github.com/aaramirez" target="_blank" rel="noopener">GitHub</a></span><script>document.querySelectorAll('[data-anio]').forEach(function (e) { e.textContent = new Date().getFullYear(); });</script></footer>
+</div>
+<script src="assets/lab.js"></script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="07-lab-1"]');
+  function $(id){return raiz.querySelector('#r71-'+id);}
+  /* ====== Del núcleo común del curso (azar con semilla, casa, robot, uniciclo) ====== */
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [
+      [0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+      [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6],
+      [5, 3, 6.5, 3], [7.5, 3, 8, 3]
+    ],
+    muebles: {
+      sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+      cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9]
+    },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 },
+    balizas: [[0.1, 5.9], [4.9, 0.1], [7.9, 5.9], [7.9, 0.1]]
+  };
+  const ROBOT = { radio: 0.17, eje: 0.23, vMax: 0.30, wMax: 2.0, dt: 0.05 };
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) {
+      const [a, b, c, d] = CASA.muebles[k];
+      s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]);
+    }
+    return s;
+  }
+  function rayo(x, y, th, segs) {
+    const dx = Math.cos(th), dy = Math.sin(th);
+    let mejor = Infinity;
+    for (const [x1, y1, x2, y2] of segs) {
+      const ex = x2 - x1, ey = y2 - y1;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - x) * ey - (y1 - y) * ex) / den;
+      const u = ((x1 - x) * dy - (y1 - y) * dx) / den;
+      if (t > 1e-9 && u >= 0 && u <= 1 && t < mejor) mejor = t;
+    }
+    return mejor;
+  }
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+  function distSeg(px, py, s) {
+    const x1 = s[0], y1 = s[1], ex = s[2] - x1, ey = s[3] - y1, l2 = ex * ex + ey * ey;
+    let t = l2 ? ((px - x1) * ex + (py - y1) * ey) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - x1 - t * ex, py - y1 - t * ey);
+  }
+  function holgura(p, segs) {   // distancia libre entre el borde del robot y el obstáculo más cercano (negativa si choca)
+    let m = Infinity;
+    for (const s of segs) { const d = distSeg(p.x, p.y, s); if (d < m) m = d; }
+    return m - ROBOT.radio;
+  }
+  /* ====== Persecución pura sobre una polilínea (abierta, o cerrada si el último punto es el primero) ====== */
+  function proyectar(ruta, p, desde, ciclica) {
+    const n = ruta.length - 1; let mejor = { d: Infinity };
+    for (let j = 0; j < 8; j++) {
+      let i = desde + j; if (i >= n) { if (ciclica) i -= n; else break; }
+      const x1 = ruta[i][0], y1 = ruta[i][1], ex = ruta[i + 1][0] - x1, ey = ruta[i + 1][1] - y1, l2 = ex * ex + ey * ey;
+      let t = ((p.x - x1) * ex + (p.y - y1) * ey) / l2; t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(p.x - x1 - t * ex, p.y - y1 - t * ey);
+      if (d < mejor.d - 1e-9) mejor = { i: i, t: t, d: d };
+    }
+    return mejor;
+  }
+  function objetivo(ruta, pr, L, ciclica) {
+    const n = ruta.length - 1;
+    let i = pr.i, x = ruta[i][0] + pr.t * (ruta[i + 1][0] - ruta[i][0]), y = ruta[i][1] + pr.t * (ruta[i + 1][1] - ruta[i][1]), resta = L;
+    for (;;) {
+      const sx = ruta[i + 1][0], sy = ruta[i + 1][1], l = Math.hypot(sx - x, sy - y);
+      if (l >= resta) { const f = resta / l; return [x + f * (sx - x), y + f * (sy - y)]; }
+      resta -= l; x = sx; y = sy; i++;
+      if (i >= n) { if (ciclica) i = 0; else return [x, y]; }
+    }
+  }
+  /* ====== Dibujo ====== */
+  function colores() {
+    const g = function (n, d) { return getComputedStyle(raiz).getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1b1f2a'), muted: g('--muted', '#6b7280'), line: g('--line', '#d9dce3'), card: g('--card', '#ffffff'),
+      paper: g('--paper', '#f6f5f1'), accent: g('--accent', '#2a4fd6'), soft: g('--accent-soft', '#dbe4ff'), good: g('--good', '#2a8f5b'), warm: g('--warm', '#d1633a') };
+  }
+  function aPix(x, y, e) { return [x * e, (CASA.alto - y) * e]; }
+  function dibujarCasa(ctx, e, c) {
+    ctx.fillStyle = c.paper; ctx.fillRect(0, 0, CASA.ancho * e, CASA.alto * e);
+    ctx.fillStyle = c.line;
+    for (const k in CASA.muebles) { const m = CASA.muebles[k], p = aPix(m[0], m[3], e); ctx.fillRect(p[0], p[1], (m[2] - m[0]) * e, (m[3] - m[1]) * e); }
+    ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(2, e / 20); ctx.lineCap = 'round';
+    for (const s of CASA.paredes) { const a = aPix(s[0], s[1], e), b = aPix(s[2], s[3], e); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  }
+  function dibujarRobot(ctx, p, e, color, c) {
+    const q = aPix(p.x, p.y, e), r = ROBOT.radio * e;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.card; ctx.lineWidth = Math.max(1.5, e / 40); ctx.beginPath(); ctx.moveTo(q[0], q[1]);
+    ctx.lineTo(q[0] + r * Math.cos(p.th), q[1] - r * Math.sin(p.th)); ctx.stroke();
+  }
+  function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + s.join(','); }
+  /* ====== El lazo: seguir la pared sur de la sala con un PID que manda ω ====== */
+  var SEGS=segmentos(),REF=0.30,V=0.2,DT=0.05,TFIN=21.5;
+  /* La aspiradora mira a +x con la pared (y = 0) a su derecha. El rayo a −90° mide d; con el rumbo del giróscopo,
+     la distancia perpendicular es d·cos θ. Error e = D − 0,30 (positivo: muy lejos de la pared → girar a la derecha, ω < 0). */
+  function simular(o){
+    var rnd=azar(o.semilla),p={x:0.4,y:REF+o.escalon,th:0},I=0,eAnt=null,dF=0,empujado=false,out=[],choque=null;
+    for(var k=0;k<=Math.round(TFIN/DT);k++){
+      var t=k*DT;
+      if(o.empujon&&!empujado&&t>=10){p={x:p.x,y:p.y+0.15,th:p.th};empujado=true;}
+      var d=(rayo(p.x,p.y,p.th-Math.PI/2,SEGS)+rnd.normal(o.sigma))*Math.cos(p.th);
+      var e=d-REF;
+      if(eAnt!==null){dF+=0.2*((e-eAnt)/DT-dF);}   // derivada con filtro de primer orden (α = 0,2)
+      eAnt=e;
+      var u=-(o.Kp*e+o.Ki*I+o.Kd*dF),w=Math.max(-ROBOT.wMax,Math.min(ROBOT.wMax,u)),sat=(w!==u);
+      if(!(o.anti&&sat))I+=e*DT;
+      out.push({t:t,x:p.x,y:p.y,th:p.th,w:w,sat:sat});
+      if(p.y<ROBOT.radio){choque=t;break;}
+      p=mover(p,V,w+o.sesgo,DT);
+    }
+    return {pts:out,choque:choque};
+  }
+  function metricas(r,o){
+    var tm=o.empujon?10:TFIN,pico=0,tEst=0,band=0.05*o.escalon,n=0,sat=0;
+    r.pts.forEach(function(q){if(q.t<=tm){pico=Math.max(pico,REF-q.y);if(Math.abs(q.y-REF)>band)tEst=q.t;n++;if(q.sat)sat++;}});
+    var fin=r.pts.filter(function(q){return q.t>tm-2&&q.t<=tm;}),ess=fin.length?fin.reduce(function(s,q){return s+q.y-REF;},0)/fin.length:0;
+    return {sobrepaso:100*pico/o.escalon,tEst:tEst,ess:100*ess,sat:100*sat/Math.max(n,1)};
+  }
+  var semilla=42,res=null,op=null,tVer=TFIN,corriendo=false,ult=0;
+  var c1=$('c1'),x1=c1.getContext('2d'),c2=$('c2'),x2=c2.getContext('2d');
+  function leer(){
+    var kp=+$('kp').value,ki=+$('ki').value,kd=+$('kd').value,es=+$('es').value,sg=+$('sg').value,se=+$('se').value;
+    $('kp-o').textContent=nf(kp,1);$('ki-o').textContent=nf(ki,1);$('kd-o').textContent=nf(kd,1);$('es-o').textContent=nf(es,2);$('sg-o').textContent=nf(sg,1);$('se-o').textContent=nf(se,2);
+    return {Kp:kp,Ki:ki,Kd:kd,escalon:es,sigma:sg/100,sesgo:se,empujon:$('em').checked,anti:$('an').checked,semilla:semilla};
+  }
+  function recalcular(){op=leer();res=simular(op);}
+  function dibujar(){
+    var c=colores(),E=120,H1=c1.height;
+    $('s1').style.background=c.accent;$('s2').style.background=c.good;$('s3').style.background=c.warm;
+    /* vista de arriba */
+    x1.clearRect(0,0,c1.width,H1);x1.fillStyle=c.paper;x1.fillRect(0,0,c1.width,H1);
+    function px(x,y){return [x*E,H1-y*E];}
+    x1.fillStyle=c.line;x1.fillRect(0,H1-0.02*E,c1.width,0.02*E);
+    x1.strokeStyle=c.ink;x1.lineWidth=4;x1.lineCap='round';x1.beginPath();x1.moveTo(0,H1-1);x1.lineTo(5*E,H1-1);x1.lineTo(5*E,H1-1*E);x1.stroke();
+    x1.setLineDash([6,5]);x1.strokeStyle=c.good;x1.lineWidth=1.5;var yr=px(0,REF)[1];x1.beginPath();x1.moveTo(0,yr);x1.lineTo(5*E,yr);x1.stroke();x1.setLineDash([]);
+    x1.fillStyle=c.muted;x1.font='11px sans-serif';x1.fillText('pared sur de la sala',8,H1-8);x1.fillText('0,30 m deseados',8,yr-5);x1.fillText('muro (x = 5 m)',5*E-92,14);
+    var pts=res.pts.filter(function(q){return q.t<=tVer;}),ult_=pts[pts.length-1];
+    x1.strokeStyle=c.accent;x1.lineWidth=1.5;x1.beginPath();pts.forEach(function(q,i){var a=px(q.x,q.y);if(i)x1.lineTo(a[0],a[1]);else x1.moveTo(a[0],a[1]);});x1.stroke();
+    var a=px(ult_.x,ult_.y),r=ROBOT.radio*E;x1.fillStyle=c.accent;x1.beginPath();x1.arc(a[0],a[1],r,0,2*Math.PI);x1.fill();
+    x1.strokeStyle=c.card;x1.lineWidth=2;x1.beginPath();x1.moveTo(a[0],a[1]);x1.lineTo(a[0]+r*Math.cos(ult_.th),a[1]-r*Math.sin(ult_.th));x1.stroke();
+    /* curvas */
+    var W=c2.width,H=c2.height,m={l:46,r:10,t:10,b:24},ph=(H-m.t-m.b-14)/2*1,h1=ph*1.15,h2=H-m.t-m.b-14-h1;
+    x2.clearRect(0,0,W,H);x2.fillStyle=c.paper;x2.fillRect(0,0,W,H);
+    var pw=W-m.l-m.r;
+    function tx(t){return m.l+pw*t/TFIN;}
+    var ymax=1.0,y0=m.t+h1;
+    function ty(y){return m.t+h1*(1-y/ymax);}
+    x2.font='10px sans-serif';x2.fillStyle=c.muted;x2.strokeStyle=c.line;x2.lineWidth=1;
+    [0,0.25,0.5,0.75,1].forEach(function(v){var yy=ty(v);x2.beginPath();x2.moveTo(m.l,yy);x2.lineTo(W-m.r,yy);x2.stroke();x2.fillText(nf(v,2),6,yy+3);});
+    for(var tt=0;tt<=20;tt+=5){var xx=tx(tt);x2.beginPath();x2.moveTo(xx,m.t);x2.lineTo(xx,H-m.b);x2.stroke();x2.fillText(tt+' s',xx-8,H-8);}
+    x2.fillStyle=c.good;x2.globalAlpha=0.16;x2.fillRect(m.l,ty(REF+0.05*op.escalon),pw,ty(REF-0.05*op.escalon)-ty(REF+0.05*op.escalon));x2.globalAlpha=1;
+    x2.setLineDash([6,5]);x2.strokeStyle=c.good;x2.lineWidth=1.5;x2.beginPath();x2.moveTo(m.l,ty(REF));x2.lineTo(W-m.r,ty(REF));x2.stroke();x2.setLineDash([]);
+    x2.strokeStyle=c.accent;x2.lineWidth=2;x2.beginPath();pts.forEach(function(q,i){var X=tx(q.t),Y=ty(Math.max(0,Math.min(ymax,q.y)));if(i)x2.lineTo(X,Y);else x2.moveTo(X,Y);});x2.stroke();
+    if(op.empujon){x2.setLineDash([2,4]);x2.strokeStyle=c.muted;x2.beginPath();x2.moveTo(tx(10),m.t);x2.lineTo(tx(10),H-m.b);x2.stroke();x2.setLineDash([]);x2.fillStyle=c.muted;x2.fillText('empujón',tx(10)+4,m.t+10);}
+    /* ω */
+    var y2t=m.t+h1+14,wy=function(w){return y2t+h2*(1-(w+2)/4);};
+    x2.strokeStyle=c.line;x2.fillStyle=c.muted;[-2,0,2].forEach(function(v){var yy=wy(v);x2.beginPath();x2.moveTo(m.l,yy);x2.lineTo(W-m.r,yy);x2.stroke();x2.fillText(v,24,yy+3);});
+    x2.fillStyle=c.muted;x2.fillText('ω (rad/s)',m.l+4,y2t+10);x2.fillText('d (m)',m.l+4,m.t+10);
+    x2.strokeStyle=c.warm;x2.lineWidth=1.6;x2.beginPath();pts.forEach(function(q,i){var X=tx(q.t),Y=wy(q.w);if(i)x2.lineTo(X,Y);else x2.moveTo(X,Y);});x2.stroke();
+    informar();
+  }
+  function informar(){
+    var mt=metricas(res,op),t='';
+    if(res.choque!==null)t+='<b class="warn">La aspiradora choca con la pared a los '+nf(res.choque,1)+' s.</b> Su centro llegó a menos de 17 cm de ella: con estas ganancias el lazo se pasa de largo en vez de asentarse. ';
+    t+='Sobrepaso: <b>'+nf(mt.sobrepaso,1)+' %</b> · tiempo de establecimiento (banda del 5 %): <b>'+(mt.tEst>=(op.empujon?10:TFIN)-0.1?'no se asienta':nf(mt.tEst,1)+' s')+'</b> · error final: <b>'+nf(mt.ess,1)+' cm</b> · ω saturada el '+nf(mt.sat,0)+' % del tiempo. ';
+    if(op.Kd===0&&op.Kp>0&&res.choque===null)t+='Sin término derivativo el lazo apenas se amortigua: sigue oscilando. ';
+    if(op.Kd===0&&res.choque!==null)t+='Sin término derivativo nada frena la oscilación: pruébalo con Kd = 6. ';
+    if(op.Ki>0&&mt.sobrepaso>15)t+='La integral acumula mientras el error es grande y empuja de más: sube el sobrepaso. ';
+    if(op.sesgo>0&&op.Ki===0&&Math.abs(mt.ess)>1)t+='Con una rueda floja y sin integral queda un error permanente: sube Ki. ';
+    if(op.sigma>=0.04&&op.Kd>=10)t+='El ruido, derivado, se vuelve una orden nerviosa: baja Kd o el ruido. ';
+    $('out').innerHTML='<span>'+t+'</span>';
+  }
+  function bucle(ts){
+    if(!corriendo)return;
+    if(ult){tVer=Math.min(TFIN,tVer+(ts-ult)/1000*4);}
+    ult=ts;dibujar();
+    if(tVer>=TFIN||(res.choque!==null&&tVer>=res.choque)){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');return;}
+    requestAnimationFrame(bucle);
+  }
+  function alCambiar(){recalcular();tVer=TFIN;if(corriendo){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');}dibujar();}
+  $('play').addEventListener('click',function(){
+    corriendo=!corriendo;$('play').textContent=corriendo?'Pausa':'Iniciar';$('play').setAttribute('aria-pressed',corriendo?'true':'false');
+    if(corriendo){if(tVer>=TFIN)tVer=0;ult=0;requestAnimationFrame(bucle);}
+  });
+  $('reset').addEventListener('click',function(){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');recalcular();tVer=0;dibujar();});
+  $('seed').addEventListener('click',function(){semilla=semilla+1;alCambiar();});
+  ['kp','ki','kd','es','sg','se'].forEach(function(id){$(id).addEventListener('input',alCambiar);});
+  ['em','an'].forEach(function(id){$(id).addEventListener('change',alCambiar);});
+  recalcular();dibujar();
+})();
+</script>
+<script>
+(function(){
+  var raiz=document.querySelector('[id="07-lab-2"]');
+  function $(id){return raiz.querySelector('#r72-'+id);}
+  /* ====== Del núcleo común del curso (azar con semilla, casa, robot, uniciclo) ====== */
+  function azar(semilla) {
+    let a = semilla >>> 0;
+    const u = function () {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    u.normal = function (sigma) {
+      const u1 = Math.max(u(), 1e-12), u2 = u();
+      return (sigma === undefined ? 1 : sigma) * Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+    };
+    return u;
+  }
+  const CASA = {
+    ancho: 8, alto: 6,
+    paredes: [
+      [0, 0, 8, 0], [8, 0, 8, 6], [8, 6, 0, 6], [0, 6, 0, 0],
+      [5, 0, 5, 1.0], [5, 2.0, 5, 4.0], [5, 5.0, 5, 6],
+      [5, 3, 6.5, 3], [7.5, 3, 8, 3]
+    ],
+    muebles: {
+      sofa: [0.4, 4.9, 2.6, 5.7], mesa: [2.2, 1.8, 3.4, 2.8], silla: [3.6, 2.1, 4.05, 2.55],
+      cama: [6.4, 0.6, 7.9, 2.6], meson: [5.1, 5.4, 7.9, 5.9]
+    },
+    base: { x: 0.5, y: 0.3, th: Math.PI / 2 },
+    balizas: [[0.1, 5.9], [4.9, 0.1], [7.9, 5.9], [7.9, 0.1]]
+  };
+  const ROBOT = { radio: 0.17, eje: 0.23, vMax: 0.30, wMax: 2.0, dt: 0.05 };
+  function segmentos() {
+    const s = CASA.paredes.slice();
+    for (const k in CASA.muebles) {
+      const [a, b, c, d] = CASA.muebles[k];
+      s.push([a, b, c, b], [c, b, c, d], [c, d, a, d], [a, d, a, b]);
+    }
+    return s;
+  }
+  function rayo(x, y, th, segs) {
+    const dx = Math.cos(th), dy = Math.sin(th);
+    let mejor = Infinity;
+    for (const [x1, y1, x2, y2] of segs) {
+      const ex = x2 - x1, ey = y2 - y1;
+      const den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - x) * ey - (y1 - y) * ex) / den;
+      const u = ((x1 - x) * dy - (y1 - y) * dx) / den;
+      if (t > 1e-9 && u >= 0 && u <= 1 && t < mejor) mejor = t;
+    }
+    return mejor;
+  }
+  function angulo(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+  function mover(p, v, w, dt) {
+    if (Math.abs(w) < 1e-9) return { x: p.x + v * dt * Math.cos(p.th), y: p.y + v * dt * Math.sin(p.th), th: p.th };
+    const th2 = p.th + w * dt;
+    return { x: p.x + (v / w) * (Math.sin(th2) - Math.sin(p.th)), y: p.y - (v / w) * (Math.cos(th2) - Math.cos(p.th)), th: angulo(th2) };
+  }
+  function distSeg(px, py, s) {
+    const x1 = s[0], y1 = s[1], ex = s[2] - x1, ey = s[3] - y1, l2 = ex * ex + ey * ey;
+    let t = l2 ? ((px - x1) * ex + (py - y1) * ey) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(px - x1 - t * ex, py - y1 - t * ey);
+  }
+  function holgura(p, segs) {   // distancia libre entre el borde del robot y el obstáculo más cercano (negativa si choca)
+    let m = Infinity;
+    for (const s of segs) { const d = distSeg(p.x, p.y, s); if (d < m) m = d; }
+    return m - ROBOT.radio;
+  }
+  /* ====== Persecución pura sobre una polilínea (abierta, o cerrada si el último punto es el primero) ====== */
+  function proyectar(ruta, p, desde, ciclica) {
+    const n = ruta.length - 1; let mejor = { d: Infinity };
+    for (let j = 0; j < 8; j++) {
+      let i = desde + j; if (i >= n) { if (ciclica) i -= n; else break; }
+      const x1 = ruta[i][0], y1 = ruta[i][1], ex = ruta[i + 1][0] - x1, ey = ruta[i + 1][1] - y1, l2 = ex * ex + ey * ey;
+      let t = ((p.x - x1) * ex + (p.y - y1) * ey) / l2; t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(p.x - x1 - t * ex, p.y - y1 - t * ey);
+      if (d < mejor.d - 1e-9) mejor = { i: i, t: t, d: d };
+    }
+    return mejor;
+  }
+  function objetivo(ruta, pr, L, ciclica) {
+    const n = ruta.length - 1;
+    let i = pr.i, x = ruta[i][0] + pr.t * (ruta[i + 1][0] - ruta[i][0]), y = ruta[i][1] + pr.t * (ruta[i + 1][1] - ruta[i][1]), resta = L;
+    for (;;) {
+      const sx = ruta[i + 1][0], sy = ruta[i + 1][1], l = Math.hypot(sx - x, sy - y);
+      if (l >= resta) { const f = resta / l; return [x + f * (sx - x), y + f * (sy - y)]; }
+      resta -= l; x = sx; y = sy; i++;
+      if (i >= n) { if (ciclica) i = 0; else return [x, y]; }
+    }
+  }
+  /* ====== Dibujo ====== */
+  function colores() {
+    const g = function (n, d) { return getComputedStyle(raiz).getPropertyValue(n).trim() || d; };
+    return { ink: g('--ink', '#1b1f2a'), muted: g('--muted', '#6b7280'), line: g('--line', '#d9dce3'), card: g('--card', '#ffffff'),
+      paper: g('--paper', '#f6f5f1'), accent: g('--accent', '#2a4fd6'), soft: g('--accent-soft', '#dbe4ff'), good: g('--good', '#2a8f5b'), warm: g('--warm', '#d1633a') };
+  }
+  function aPix(x, y, e) { return [x * e, (CASA.alto - y) * e]; }
+  function dibujarCasa(ctx, e, c) {
+    ctx.fillStyle = c.paper; ctx.fillRect(0, 0, CASA.ancho * e, CASA.alto * e);
+    ctx.fillStyle = c.line;
+    for (const k in CASA.muebles) { const m = CASA.muebles[k], p = aPix(m[0], m[3], e); ctx.fillRect(p[0], p[1], (m[2] - m[0]) * e, (m[3] - m[1]) * e); }
+    ctx.strokeStyle = c.ink; ctx.lineWidth = Math.max(2, e / 20); ctx.lineCap = 'round';
+    for (const s of CASA.paredes) { const a = aPix(s[0], s[1], e), b = aPix(s[2], s[3], e); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  }
+  function dibujarRobot(ctx, p, e, color, c) {
+    const q = aPix(p.x, p.y, e), r = ROBOT.radio * e;
+    ctx.fillStyle = color; ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 2 * Math.PI); ctx.fill();
+    ctx.strokeStyle = c.card; ctx.lineWidth = Math.max(1.5, e / 40); ctx.beginPath(); ctx.moveTo(q[0], q[1]);
+    ctx.lineTo(q[0] + r * Math.cos(p.th), q[1] - r * Math.sin(p.th)); ctx.stroke();
+  }
+  function nf(n, d) { const s = Math.abs(n).toFixed(d).split('.'); s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); return (n < 0 && +Math.abs(n).toFixed(d) !== 0 ? '−' : '') + s.join(','); }
+  var SEGS=segmentos(),DT=0.05;
+  var RUTA=[[0.5,0.3],[1.4,0.9],[1.4,3.3],[4.3,3.3],[4.3,4.5],[6.5,4.5]];
+  function simular(L,v,tau){
+    var p={x:0.5,y:0.3,th:Math.PI/2},wr=0,i=0,out=[],dmax=0,dsum=0,hmin=Infinity,t=0,llego=false;
+    for(var k=0;k<5000;k++){
+      var pr=proyectar(RUTA,p,i,false);i=pr.i;
+      var g=objetivo(RUTA,pr,L,false);
+      var alfa=angulo(Math.atan2(g[1]-p.y,g[0]-p.x)-p.th);
+      var w=Math.max(-ROBOT.wMax,Math.min(ROBOT.wMax,v*2*Math.sin(alfa)/L));
+      var hh=holgura(p,SEGS);
+      out.push({t:t,x:p.x,y:p.y,th:p.th,d:pr.d,w:w,gx:g[0],gy:g[1],h:hh});
+      dmax=Math.max(dmax,pr.d);dsum+=pr.d;hmin=Math.min(hmin,hh);
+      wr+=(w-wr)*DT/tau;p=mover(p,v,wr,DT);t+=DT;
+      if(Math.hypot(p.x-6.5,p.y-4.5)<0.1){llego=true;break;}
+    }
+    return {pts:out,dmax:dmax,dmed:dsum/out.length,hmin:hmin,t:t,llego:llego};
+  }
+  var res=null,L=0.4,tVer=0,corriendo=false,ult=0;
+  var c1=$('c1'),x1=c1.getContext('2d'),c2=$('c2'),x2=c2.getContext('2d');
+  function recalcular(){
+    L=+$('l').value;var v=+$('v').value,tau=+$('t').value;
+    $('l-o').textContent=nf(L,2);$('v-o').textContent=nf(v,2);$('t-o').textContent=nf(tau,2);
+    res=simular(L,v,tau);tVer=res.t;
+  }
+  function dibujar(){
+    var c=colores(),E=80;
+    $('s1').style.background=c.accent;$('s2').style.background=c.warm;
+    x1.clearRect(0,0,640,480);dibujarCasa(x1,E,c);
+    if($('ru').checked){x1.strokeStyle=c.good;x1.lineWidth=3;x1.setLineDash([7,5]);x1.beginPath();RUTA.forEach(function(q,i){var a=aPix(q[0],q[1],E);if(i)x1.lineTo(a[0],a[1]);else x1.moveTo(a[0],a[1]);});x1.stroke();x1.setLineDash([]);}
+    var pts=res.pts.filter(function(q){return q.t<=tVer+1e-9;}),u=pts[pts.length-1];
+    x1.strokeStyle=c.accent;x1.lineWidth=2;x1.beginPath();pts.forEach(function(q,i){var a=aPix(q.x,q.y,E);if(i)x1.lineTo(a[0],a[1]);else x1.moveTo(a[0],a[1]);});x1.stroke();
+    if($('ci').checked){
+      var a=aPix(u.x,u.y,E);x1.strokeStyle=c.warm;x1.lineWidth=1.5;x1.setLineDash([4,4]);x1.beginPath();x1.arc(a[0],a[1],L*E,0,2*Math.PI);x1.stroke();x1.setLineDash([]);
+      var g=aPix(u.gx,u.gy,E);x1.fillStyle=c.warm;x1.beginPath();x1.arc(g[0],g[1],5,0,2*Math.PI);x1.fill();x1.strokeStyle=c.warm;x1.beginPath();x1.moveTo(a[0],a[1]);x1.lineTo(g[0],g[1]);x1.stroke();
+    }
+    dibujarRobot(x1,u,E,u.h<0?c.warm:c.accent,c);
+    x1.fillStyle=c.muted;x1.font='12px sans-serif';var b=aPix(CASA.base.x,CASA.base.y,E);x1.fillText('base',b[0]-14,b[1]+30);var q=aPix(6.5,4.5,E);x1.fillText('cocina',q[0]+10,q[1]+4);
+    /* desvío */
+    var W=640,H=150,m={l:40,r:10,t:10,b:22},pw=W-m.l-m.r,ph=H-m.t-m.b,T=Math.max(res.t,10),dm=0.7;
+    x2.clearRect(0,0,W,H);x2.fillStyle=c.paper;x2.fillRect(0,0,W,H);
+    x2.font='10px sans-serif';x2.fillStyle=c.muted;x2.strokeStyle=c.line;x2.lineWidth=1;
+    [0,0.35,0.7].forEach(function(v){var yy=m.t+ph*(1-v/dm);x2.beginPath();x2.moveTo(m.l,yy);x2.lineTo(W-m.r,yy);x2.stroke();x2.fillText(nf(v,2),4,yy+3);});
+    for(var tt=0;tt<=T;tt+=10){var xx=m.l+pw*tt/T;x2.beginPath();x2.moveTo(xx,m.t);x2.lineTo(xx,H-m.b);x2.stroke();x2.fillText(tt+' s',xx-8,H-8);}
+    x2.strokeStyle=c.accent;x2.lineWidth=2;x2.beginPath();pts.forEach(function(s,i){var X=m.l+pw*s.t/T,Y=m.t+ph*(1-Math.min(s.d,dm)/dm);if(i)x2.lineTo(X,Y);else x2.moveTo(X,Y);});x2.stroke();
+    x2.strokeStyle=c.warm;x2.lineWidth=1.2;x2.beginPath();pts.forEach(function(s,i){var X=m.l+pw*s.t/T,Y=m.t+ph*(1-(s.w+2)/4);if(i)x2.lineTo(X,Y);else x2.moveTo(X,Y);});x2.stroke();
+    informar(u);
+  }
+  function informar(u){
+    var t='La aspiradora '+(res.llego?'llega a la cocina en <b>'+nf(res.t,1)+' s</b>':'<b class="warn">no llega a la cocina</b>')+' · distancia máxima a la ruta: <b>'+nf(res.dmax,2)+' m</b> (media '+nf(res.dmed,3)+' m) · holgura mínima con paredes y muebles: <b>'+nf(res.hmin*100,0)+' cm</b>. ';
+    if(res.hmin<0)t+='<b class="warn">Roza o choca</b>: el parachoques tocó un obstáculo (la aspiradora se pinta de naranja en ese instante). ';
+    if(L>=1.0)t+='Con L grande cada esquina se corta: la ruta es suave pero se aleja de lo planeado. ';
+    if(L<=0.2&&res.dmax>0.12)t+='Con L chica y motores lentos, la corrección llega tarde y se oscila alrededor de la ruta. ';
+    t+='Ahora (t = '+nf(u.t,1)+' s): ω = '+nf(u.w,2)+' rad/s.';
+    $('out').innerHTML='<span>'+t+'</span>';
+  }
+  function parar(){corriendo=false;$('play').textContent='Iniciar';$('play').setAttribute('aria-pressed','false');}
+  function bucle(ts){
+    if(!corriendo)return;
+    if(ult)tVer=Math.min(res.t,tVer+(ts-ult)/1000*6);
+    ult=ts;dibujar();
+    if(tVer>=res.t){parar();return;}
+    requestAnimationFrame(bucle);
+  }
+  function alCambiar(){parar();recalcular();dibujar();}
+  $('play').addEventListener('click',function(){
+    corriendo=!corriendo;$('play').textContent=corriendo?'Pausa':'Iniciar';$('play').setAttribute('aria-pressed',corriendo?'true':'false');
+    if(corriendo){if(tVer>=res.t-1e-9)tVer=0;ult=0;requestAnimationFrame(bucle);}
+  });
+  $('reset').addEventListener('click',function(){parar();recalcular();tVer=0;dibujar();});
+  ['l','v','t'].forEach(function(id){$(id).addEventListener('input',alCambiar);});
+  ['ci','ru'].forEach(function(id){$(id).addEventListener('change',dibujar);});
+  recalcular();dibujar();
+})();
+</script>
+</body>
+</html>
