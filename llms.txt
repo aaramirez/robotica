@@ -1,0 +1,35 @@
+# Robótica
+
+> Cómo un robot sabe dónde está y decide cómo moverse: posiciones y giros, cinemática directa e inversa, dinámica, control PID, filtros de Kalman y de partículas, SLAM, planificación de movimiento y ROS.
+
+Curso visual e interactivo de Alexander A. Ramírez M., con licencia CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/deed.es). Sitio: https://aaramirez.github.io/robotica/
+
+Cada página tiene su versión en Markdown (el mismo nombre con .md). El curso entero en un solo archivo: https://aaramirez.github.io/robotica/curso-completo.md
+
+## Tabla de contenido
+
+- [Tabla de contenido](https://aaramirez.github.io/robotica/temario.md)
+
+## Parte 1 · El cuerpo del robot
+
+- [01. Qué es un robot](https://aaramirez.github.io/robotica/01-que-es-un-robot.md)
+- [02. Posiciones y giros](https://aaramirez.github.io/robotica/02-posiciones-y-giros.md)
+- [03. Cinemática directa](https://aaramirez.github.io/robotica/03-cinematica-directa.md)
+- [04. Cinemática inversa](https://aaramirez.github.io/robotica/04-cinematica-inversa.md)
+- [05. Dinámica](https://aaramirez.github.io/robotica/05-dinamica.md)
+
+## Parte 2 · Sentir y controlar
+
+- [06. Sensores y actuadores](https://aaramirez.github.io/robotica/06-sensores-y-actuadores.md)
+- [07. Control](https://aaramirez.github.io/robotica/07-control.md)
+
+## Parte 3 · Saber dónde está
+
+- [08. Filtro de Kalman](https://aaramirez.github.io/robotica/08-filtro-de-kalman.md)
+- [09. Filtro de partículas](https://aaramirez.github.io/robotica/09-filtro-de-particulas.md)
+- [10. Mapeo y SLAM](https://aaramirez.github.io/robotica/10-mapeo-y-slam.md)
+
+## Parte 4 · Decidir y moverse
+
+- [11. Planificación de movimiento](https://aaramirez.github.io/robotica/11-planificacion-de-movimiento.md)
+- [12. ROS y robots reales](https://aaramirez.github.io/robotica/12-ros-y-robots-reales.md)
